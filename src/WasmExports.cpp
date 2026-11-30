@@ -417,6 +417,45 @@ extern "C" {
     EMSCRIPTEN_KEEPALIVE int JumpToSpaceWeatherDate(const char* isoUtc) {
         return activeApplication && isoUtc && activeApplication->JumpToSpaceWeatherDate(isoUtc) ? 1 : 0;
     }
+    // The real sky (docs/ARCHITECTURE.md §15). A click on the canvas at backing-store pixel
+    // (x, y), origin top-left: the card arrives through Module['onSkyObjectPicked'] a frame or
+    // two later. The star field's mode is -1 auto (on outside Sol), 0 off, 1 on.
+    EMSCRIPTEN_KEEPALIVE void PickSkyObject(double x, double y) {
+        if (activeApplication) {
+            activeApplication->PickSkyObject(static_cast<float>(x), static_cast<float>(y));
+        }
+    }
+    EMSCRIPTEN_KEEPALIVE void ClearSkySelection() {
+        if (activeApplication) {
+            activeApplication->ClearSkySelection();
+        }
+    }
+    EMSCRIPTEN_KEEPALIVE void SetRealStarField(int mode) {
+        if (activeApplication) {
+            activeApplication->SetRealStarField(mode);
+        }
+    }
+    EMSCRIPTEN_KEEPALIVE int GetRealStarField() {
+        return activeApplication ? activeApplication->GetRealStarField() : -1;
+    }
+    EMSCRIPTEN_KEEPALIVE void SetRealSmallBodies(int enabled) {
+        if (activeApplication) {
+            activeApplication->SetRealSmallBodies(enabled != 0);
+        }
+    }
+    EMSCRIPTEN_KEEPALIVE int GetRealSmallBodies() {
+        return activeApplication && activeApplication->GetRealSmallBodies() ? 1 : 0;
+    }
+    EMSCRIPTEN_KEEPALIVE const char* GetSkyCatalogJson() {
+        static std::string json;
+        json = activeApplication ? activeApplication->GetSkyCatalogJson() : "{}";
+        return json.c_str();
+    }
+    EMSCRIPTEN_KEEPALIVE const char* GetNextNeoFlybyJson() {
+        static std::string json;
+        json = activeApplication ? activeApplication->GetNextNeoFlybyJson() : R"({"valid":false,"loaded":false})";
+        return json.c_str();
+    }
     EMSCRIPTEN_KEEPALIVE const char* GetSpaceWeatherJson() {
         static std::string json;
         json = activeApplication ? activeApplication->GetSpaceWeatherJson() : R"({"sol":false})";

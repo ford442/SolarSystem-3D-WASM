@@ -7,6 +7,8 @@
       "ru": "TOI-700"
     },
     "distancePc": 31.127,
+    "raDeg": 97.09572,
+    "decDeg": -65.57861,
     "spectralType": "M2.5 V",
     "starColor": "#ffc689",
     "habitableZoneAu": {

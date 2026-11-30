@@ -183,6 +183,7 @@ void Application::RenderFrame(int viewCount) {
             module->Contribute(_frameScene);
         });
     }
+    ApplyRealBelt();
     _profiler.Time(FrameProfile::Stage::SpaceWeather, [&] { _renderer.PrepareFrame(FrameContextFor(0)); });
 
     _frameContexts.clear();
@@ -192,6 +193,7 @@ void Application::RenderFrame(int viewCount) {
     _renderer.DescribeFrame(FrameContextFor(0), viewCount, _frameFeatures);
     _frameFeatures.loadingProgress = !_frameFeatures.xr && viewCount > 0 && !_cinematics.Active();
     _renderer.RenderFrame(_frameContexts, _frameFeatures);
+    PollSkyPick();
 }
 
 void Application::CullScene(int viewCount) {

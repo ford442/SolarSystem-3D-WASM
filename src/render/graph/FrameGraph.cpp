@@ -38,6 +38,7 @@ const char* FormatName(rhi::TextureFormat format) {
         case rhi::TextureFormat::Depth24: return "depth24";
         case rhi::TextureFormat::Depth32F: return "depth32f";
         case rhi::TextureFormat::Buffer: return "buffer";
+        case rhi::TextureFormat::R32Ui: return "r32ui";
     }
     return "unknown";
 }

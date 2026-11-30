@@ -25,6 +25,7 @@ public:
     void SolarWindUpdate(rhi::CommandList&) override { log.emplace_back("advect"); }
     void ObserveSkyPass(rhi::CommandList&, int view) override { log.push_back("observe" + std::to_string(view)); }
     void SkyBoxPass(rhi::CommandList&, int view) override { log.push_back("B" + std::to_string(view)); }
+    void StarField(rhi::CommandList&, int view) override { log.push_back("stars" + std::to_string(view)); }
     void OrbitPaths(rhi::CommandList&, int view) override { log.push_back("orbits" + std::to_string(view)); }
     void MissionPaths(rhi::CommandList&, int view) override { log.push_back("missions" + std::to_string(view)); }
     void XrPointers(rhi::CommandList&, int view) override { log.push_back("pointers" + std::to_string(view)); }
@@ -38,6 +39,7 @@ public:
     }
     void CoronaVolume(rhi::CommandList&, int view) override { log.push_back("volume" + std::to_string(view)); }
     void Asteroids(rhi::CommandList&, int view) override { log.push_back("belts" + std::to_string(view)); }
+    void SmallBodies(rhi::CommandList&, int view) override { log.push_back("rocks" + std::to_string(view)); }
     void SolarWind(rhi::CommandList&, int view) override { log.push_back("wind" + std::to_string(view)); }
     void MagneticFields(rhi::CommandList&, int view, bool restore) override {
         log.push_back("fields" + std::to_string(view) + (restore ? "+restore" : ""));
@@ -64,6 +66,7 @@ public:
     void Distances(rhi::CommandList&) override { log.emplace_back("distances"); }
     void Hints(rhi::CommandList&) override { log.emplace_back("hints"); }
     void ScreenFade(rhi::CommandList&) override { log.emplace_back("fade"); }
+    void SkyPick(rhi::CommandList&) override { log.emplace_back("pick"); }
     void Uploads(rhi::CommandList&) override { log.emplace_back("uploads"); }
     void LoadingProgress(rhi::CommandList&) override { log.emplace_back("progress"); }
 
@@ -245,6 +248,9 @@ TEST(FramePlan, TurningAFeatureOffRemovesItsPasses) {
         {"flat corona", [](FramePlan::Features& f) { f.flatCorona = true; }, {"corona/0"}},
         {"volumetric corona", [](FramePlan::Features& f) { f.coronaVolume = true; }, {"corona-volume/0"}},
         {"asteroid belts", [](FramePlan::Features& f) { f.asteroids = true; }, {"asteroids/0"}},
+        {"real star field", [](FramePlan::Features& f) { f.starField = true; }, {"star-field/0"}},
+        {"real small bodies", [](FramePlan::Features& f) { f.smallBodies = true; }, {"small-bodies/0"}},
+        {"sky pick", [](FramePlan::Features& f) { f.skyPick = true; }, {"sky-pick"}},
         {"solar wind",
          [](FramePlan::Features& f) { f.solarWindSystem = f.solarWind = true; },
          {"solar-wind-update", "solar-wind/0"}},
@@ -278,6 +284,22 @@ TEST(FramePlan, TurningAFeatureOffRemovesItsPasses) {
         // Nothing else changes: the feature's passes are the whole difference.
         EXPECT_EQ(enabled.graph.Order().size(), baseline.graph.Order().size() + toggle.passes.size()) << toggle.name;
     }
+}
+
+TEST(FramePlan, SkyPassesSitWhereTheyDraw) {
+    FramePlan::Features f = Explore(1, 2);
+    f.starField = f.smallBodies = f.asteroids = f.skyPick = true;
+    Frame frame(f);
+    // Stars behind everything (right after the skybox), rocks after the planets and the
+    // procedural belt, and the pick last, in its own target, kept although nothing reads it.
+    EXPECT_EQ(frame.sink.IndexOf("stars0"), frame.sink.IndexOf("B0") + 2); // BeginView between
+    EXPECT_GT(frame.sink.IndexOf("rocks0"), frame.sink.IndexOf("belts0"));
+    EXPECT_GT(frame.sink.IndexOf("pick"), frame.sink.IndexOf("rocks0"));
+    // No pick pass in a headset (two eyes, no click) or for a stereo frame.
+    FramePlan::Features xr = f;
+    xr.views = 2;
+    xr.xr = true;
+    EXPECT_FALSE(Frame(xr).Has("sky-pick"));
 }
 
 TEST(FramePlan, TheTwoBloomChainsAliasOntoOnePhysicalChain) {

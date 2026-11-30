@@ -46,3 +46,9 @@ web/playwright-report/
 
 # Generated WGSL (tools/wgsl_shader_compiler; the wgsl_shaders target / scripts/build-wgsl-shaders.sh)
 resource/shaders-wgsl/
+
+# Deploy-only sky catalogues (scripts/bake-small-bodies.py, scripts/bake-gaia-tiles.py)
+resource/smallbodies/
+resource/stars/
+build-data/
+scripts/__pycache__/

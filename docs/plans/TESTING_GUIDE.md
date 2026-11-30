@@ -574,6 +574,29 @@ Smaller LOD = closer for upgrade. Larger activation = planets "pop in" from fart
 
 **Related GitHub Issues (cross-linked per P3 task)**: #51–#58 (mipmap safety, async/queue, feedback/UI, presets+memory, staged+proxies, render, nav, docs alignment).
 
+## The real sky (small bodies and the Gaia star field)
+
+docs/ARCHITECTURE.md §15. The data are deploy artifacts: bake them first (README, "Small bodies
+and the Gaia star field"); `--no-nbody` gives every family in minutes for a look.
+
+1. **Accuracy without a GPU**: `tests/test_small_bodies.cpp` holds the committed fixture to
+   JPL Horizons; against a full bake run `python3 scripts/check-small-bodies-horizons.py`
+   (0.01 AU over 1930–2120, Apophis after 2029 and Bennu after 2060 excepted).
+2. **Belt and NEOs**: Medium or Full, fly out over the inner system. The procedural rocks give
+   way to points once the first main-belt part is resident (`[SmallBodies] catalogue: …`);
+   NEOs orange, hazardous ones red, Trojans green. Scrub the date by decades: NEO slices swap
+   with no gap (the old slice draws until the new one lands).
+3. **Pick**: click a point. The card shows the name, orbit, size from H, distances and the
+   next close approach; the point turns pale yellow. Natively:
+   `SOLARSYSTEM_PICK=640,360,60` logs `[SkyPick] {…}`.
+4. **Another sky**: `?system=proxima-cen` (native `SOLARSYSTEM_SYSTEM=proxima-cen`). The cubemap
+   dims and Gaia/Hipparcos stars draw over it; `[Stars] from proxima-cen (1.30 pc) the Sun is a
+   G 0.24 star at RA 37.4°, Dec +62.7°`. Aim there (camera yaw 59.1°, pitch 44.8°) and click it.
+5. **Telescope**: Observe at night with a 1° eyepiece shows Gaia stars the naked eye does not
+   (none without `resource/stars/`).
+6. **Low**: no main-belt fetch, no star tiles (`small bodies=20000 | stars to G 6.0` in the
+   `[Quality]` line); the procedural belt is unchanged.
+
 ## Native golden images (refactors that must not change pixels)
 
 A change that should not alter the picture — the frame graph, a pass moved onto the RHI, a

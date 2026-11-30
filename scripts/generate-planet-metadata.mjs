@@ -1261,6 +1261,8 @@ function buildRuntimeJson(entry, catalog) {
     id: entry.id,
     name: catalog.system?.name ?? entry.name,
     distancePc: catalog.system?.distancePc ?? entry.distancePc ?? 0,
+    raDeg: catalog.system?.raDeg ?? null,
+    decDeg: catalog.system?.decDeg ?? null,
     spectralType: catalog.system?.spectralType ?? null,
     habitableZoneAu: catalog.system?.habitableZoneAu ?? null,
     star: starRow(catalog),

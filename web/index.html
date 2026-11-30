@@ -264,6 +264,19 @@
                             </button>
                         </div>
                     </div>
+                    <div id="next-neo-flyby" class="conjunction-chip" hidden>
+                        <p id="next-neo-flyby-text" class="conjunction-chip-text"></p>
+                        <div class="conjunction-chip-actions">
+                            <button
+                                id="next-neo-flyby-jump"
+                                class="conjunction-chip-jump"
+                                type="button"
+                                title="Go to the date of the closest approach (JPL close-approach data)"
+                            >
+                                Jump to flyby
+                            </button>
+                        </div>
+                    </div>
                     <div id="next-storm" class="conjunction-chip" hidden>
                         <p id="next-storm-text" class="conjunction-chip-text"></p>
                         <div class="conjunction-chip-actions">
@@ -316,6 +329,30 @@
                         <span>Magnetic fields</span>
                         <input id="magnetic-fields-enabled" type="checkbox" />
                     </label>
+
+                    <section class="space-weather-section" aria-label="Real sky">
+                        <p class="space-weather-heading">Real sky</p>
+                        <label
+                            class="settings-switch"
+                            for="real-asteroids-enabled"
+                            title="Every known asteroid and comet the quality tier allows (MPC, solved on the GPU for the date). Click one for its card. On Medium and Full they replace the drawn belt."
+                        >
+                            <span>Real asteroids</span>
+                            <input id="real-asteroids-enabled" type="checkbox" checked />
+                        </label>
+                        <label
+                            class="settings-row"
+                            for="real-stars-mode"
+                            title="Gaia DR3 and Hipparcos stars behind the scene, seen from the active star system (Auto: on away from the Sun)."
+                        >
+                            <span>Real star field</span>
+                            <select id="real-stars-mode">
+                                <option value="-1">Auto</option>
+                                <option value="1">On</option>
+                                <option value="0">Off</option>
+                            </select>
+                        </label>
+                    </section>
 
                     <section class="space-weather-section" aria-label="Space weather">
                         <p class="space-weather-heading">Space weather</p>
@@ -435,6 +472,19 @@
                     width="384"
                     height="256"
                     aria-label="Porkchop plot: departure date across, flight time up; click a cell to plan it"
+                >
+                    <aside id="sky-object-card" class="sky-object-card" hidden aria-live="polite">
+                        <button
+                            id="sky-object-card-close"
+                            class="sky-object-card-close"
+                            type="button"
+                            aria-label="Close"
+                        >
+                            ×
+                        </button>
+                        <h2 id="sky-object-card-title" class="sky-object-card-title"></h2>
+                        <p id="sky-object-card-subtitle" class="sky-object-card-subtitle"></p>
+                        <dl id="sky-object-card-facts" class="sky-object-card-facts"></dl></aside
                 ></canvas>
                 <p id="flight-axes" class="flight-axes"></p>
             </div>

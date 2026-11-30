@@ -15,7 +15,7 @@ Canonical architecture reference for contributors. For build commands and deploy
 
 The web build adds async resource loading, staged planet initialization, and distance-based texture LOD. The native build loads everything synchronously at startup with full-resolution textures only.
 
-**Graphics features:** atmospheric scattering, PCF/ray-traced shadows, cloud shadows, lens flare, HDR, normal mapping, planetary rings, instanced main-belt asteroid field + comet tails.
+**Graphics features:** atmospheric scattering, PCF/ray-traced shadows, cloud shadows, lens flare, HDR, normal mapping, planetary rings, instanced main-belt asteroid field + comet tails, the real small-body population (MPC, orbits solved on the GPU) and the Gaia/Hipparcos star field (§15).
 
 ---
 
@@ -591,15 +591,15 @@ both XR eyes per block:
 
 ```
 solar-wind-update                                       (culled unless solar-wind reads it)
-per view:  observe-sky | skybox, orbit-paths, mission-paths, xr-pointers, corona
+per view:  observe-sky | skybox, star-field (§15), orbit-paths, mission-paths, xr-pointers, corona
 per component (front to back):
            shadow:<name> (one shadow-clear instead with shadows off)
            per view: scene:<name>/<view>                 (bodies, star, shells, aurora, ring)
-per view:  corona-volume, asteroids, solar-wind, magnetic-fields,
+per view:  corona-volume, asteroids, small-bodies (§15), solar-wind, magnetic-fields,
            magnetic-bloom + composite, aurora-bloom + composite
 mono:      proxy-labels, star-glow, hdr-composite, lens-flare
 mono:      observe-hud | distances, hints; screen-fade
-uploads, loading-progress
+sky-pick (a click on the sky, §15), uploads, loading-progress
 ```
 
 A feature that is off has no pass: `FramePlan.TurningAFeatureOffRemovesItsPasses` checks each
@@ -2076,7 +2076,100 @@ Patched conics draw the legs meeting at a planet's centre; the planetocentric hy
 reported (periapsis, B-plane), not flown, and on compressed scale an enlarged planet can hide
 the craft during its last hours. Dates are the ephemeris's UTC-ish Julian dates (§11).
 
-## 15. Common pitfalls
+## 15. The real sky: small bodies and stars
+
+Observe's ~5000 Bright Star Catalogue stars and the procedural belt are joined by the real
+population: every asteroid and comet with an MPC orbit (~1.59 M), the near-Earth objects with
+JPL's close approaches, and Gaia DR3 (with Hipparcos for the brightest) to the tier's depth,
+re-projected from whichever star system is active.
+
+| Piece | Role |
+|-------|------|
+| `scripts/bake-small-bodies.py` | MPCORB.DAT + CometEls.txt (MPC) → `resource/smallbodies/`: per family (`mba`, `neo`, `trojan`, `centaur`, `tno`, `comet`), sorted by H, cut into parts (65 536 objects; NEOs 8192), 32 bytes an object. NEOs start from JPL's own orbits (SBDB query API) and are integrated with REBOUND IAS15 + REBOUNDx GR against the Sun, planets, Moon, Ceres, Pallas and Vesta (Horizons states at the MPCORB epoch) to osculating elements every second year 1926–2126, sliced ten epochs a file. `close-approaches.json`: JPL CAD, Earth, < 0.05 AU, 1900–2200. Deploy artifact, never committed; about two hours on four cores, almost all of it the NEO integration (`--no-nbody` skips it). |
+| `scripts/bake-gaia-tiles.py` | Gaia DR3 (a TAP mirror; ARI Heidelberg by default) + the Hipparcos new reduction for G < 4 and the stars Gaia lacks (V from the BSC where it matches) → `resource/sky/stars_base.bin` (layer 0, G < 6, ~7000 stars, **committed and preloaded**, with `stars_base.names.json`) and `resource/stars/` (deploy artifact): layers 6–8, 8–9.5, 9.5–11, 11–12 on HEALPix NESTED tiles of order 0–3, 16 bytes a star, plus `.ids` (Gaia source_id / −HIP) fetched only on a pick. Positions J2000 at epoch J2000 (proper motion applied); parallaxes under 5σ written as 0 ("at infinity"). |
+| `scripts/check-small-bodies-horizons.py` | Reads a bake the way the runtime does and compares positions with JPL Horizons over the century; `--json` writes the reference vectors `tests/data/smallbodies/horizons.json` holds. |
+| `astro/SmallBodyCatalog`, `astro/StarTiles`, `astro/HealPix`, `astro/SkyCards` | GL-free: the formats and their validation, `PositionAu` and `ShaderPositionAu` (the vertex shader's solve in float, held to the double one), H–G and comet magnitudes, `PlanBudget` (one H cut-off across families, the time slice for the date), close approaches, re-projection (`Reproject`, `SunSeenFrom`), the HEALPix the baker mirrors in numpy, and the pick card's JSON. `tests/test_small_bodies.cpp`, `test_star_tiles.cpp`, `test_sky_pick.cpp`. |
+| `SmallBodyController`, `StarFieldController` | `IAppModule`s: fetch through `WebResourceFetcher` (the page's asset cache answers a revisit), parse in jobs, upload a few buffers a frame through `Renderer::SkyCatalog()`, and contribute `SmallBodyFrame` / `StarFieldFrame`. A lost context bumps `SkyCatalogRenderer::Generation()` and they fetch again. |
+| `render/SkyCatalogRenderer`, `gfx/IdPicker`, `render/SkyPick`, `render/passes/SkyCatalogPasses.cpp` | One VBO per resident chunk or tile (the records are the vertex layout), the `star-field`, `small-bodies` and `sky-pick` passes, and Observe's deep stars inside `observe-sky`. |
+| `smallBodies.vs/.fs`, `starField.vs/.fs` | Point sprites (`// webgpu: replaced`, like the solar wind). `PICK` writes ids into an R32UI target; `OBSERVE` refracts and dims the stars as `observeSprite.vs` does. |
+
+**GPU Kepler.** Nothing per object happens on the CPU per frame. A chunk's blocks are epoch-major,
+so the controller picks the block nearest the date and draws it with
+`glDrawArrays(GL_POINTS, block × count, drawn)`; the shader advances M by n·(date − epoch),
+solves Kepler's equation (Danby start, eight Newton steps, e ≤ 0.999), rotates by (ω, i, Ω),
+maps ecliptic (x, y, z) to scene (x, z, y), and places the point at `AuToSceneKnots` distance
+from `frame.sunPos` — so compressed and realistic scale put rocks where the planets are.
+Positions are functions of the date: scrubbing a century moves the NEOs to the elements valid
+then (the controller swaps slices; the old one draws until the new one is resident).
+
+**Accuracy** (`tests/test_small_bodies.cpp` `BakedPositionsMatchHorizons`, against Horizons
+vectors): eight NEOs (Eros, Apophis, Bennu, Didymos, Phaethon, Icarus, Toutatis, Apollo) at nine
+dates 1930–2120 are within 0.01 AU in 69 of 72 samples, mostly under 5e-4 AU. The three that are
+not are Apophis in 2120 (0.085 AU) and Bennu in 2090/2120 (0.17, 1.45 AU): past their 2029 and
+2060 Earth flybys the terms the bake leaves out (Yarkovsky, Earth's oblateness, Horizons' 16
+asteroid perturbers) are amplified, and the test only checks they stay sane. Single-epoch
+families are two-body from the MPCORB epoch: within ~0.006 AU a year out (the uint16 angles are
+1e-4 rad), drifting with planetary perturbations over decades, which a belt shown as a
+population does not show.
+
+**Brightness.** H–G apparent magnitude from the eye (comets M1 + 5 log Δ + K1 log r) turned into
+opacity by flux, so a crowd has one surface brightness from any distance; a nearby rock grows. A
+floor ∝ R²/(N·d²) (R the belt's scene radius, d the eye's distance from the Sun) keeps the band
+readable in either scale mode, and because the scene's target is 8-bit — an additive 0.002
+rounds away — a floor below 0.012 draws a hashed share of the faint rocks at 0.012 instead
+(`uKeep`). NEOs are orange, potentially hazardous ones red, Trojans green, centaurs yellow, TNOs
+blue, comets cyan. The Kirkwood gaps are gaps in semi-major axis; in positions eccentricity
+smears them, so they show only faintly.
+
+**Tiers** (`QualityTierSettings::smallBodyBudget`, `realBelt`, `starMagnitudeLimit`):
+
+| Tier | Small bodies | Belt | Stars |
+|------|--------------|------|-------|
+| Low | 20 000, no main belt (NEOs, Trojans, outer families, comets) | procedural, as before | base layer (G < 6), nothing fetched |
+| Medium | 250 000 | real, once its first part is drawn | G < 9.5 |
+| Full | 1 500 000 (everything) | real | G < 12 |
+| mobile | 10 000 / 100 000 / 300 000 | as desktop | 6 / 8 / 9.5 |
+
+`ApplyRealBelt` sets the procedural belt's and Kuiper disk's rocks to 0 while the real ones are
+drawn; the named comets and their tails stay. Nothing new is preloaded beyond `stars_base.bin`
+(110 KB).
+
+**Stars.** Explore draws them behind the scene (`star-field`, right after the skybox, no depth)
+when the page's **Real star field** is on — by default outside Sol (`SetRealStarField(-1)`),
+where the cubemap is the wrong sky; the cubemap stays under it dimmed to 0.3 (`skyBox.fs`
+`dim`, exactly 1 otherwise, so Sol's frames are unchanged). The viewer is the active system's
+host star (`raDeg`/`decDeg`/`distancePc` from the exoplanet archive, through the runtime JSON
+into `StarSystemCatalog::System`): every star with a parallax is re-projected and brightened or
+dimmed by 5 log(d′/d), and the Sun is added as a star of its own (`SunSeenFrom`: from Proxima a
+G 0.24 star at RA 37.4°, Dec +62.7°, in Cassiopeia). Tiles stream in view first. Observe draws
+the layers deeper than the BSC inside `observe-sky` (between its stars and the Moon); a field of
+2° or less adds `ObserveSky::TelescopeGain` (3 + 2.5 log(2° / fov) magnitudes) to the stars'
+limit, so a telescope eyepiece shows them and the naked eye does not.
+
+**Picking.** A click (not a drag) calls `PickSkyObject(x, y)`. The next mono Explore frame
+declares `sky-pick`: the stars (depth-tested on their G, so the brighter wins) and then, depth
+cleared, the small bodies (on their own log depth) are drawn with `PICK` programs through
+`SkyPick::PickMatrix`, which zooms the 15×15 pixels around the click onto `IdPicker`'s R32UI
+target. `glReadPixels` into a `PIXEL_PACK` buffer, a fence, and a frame or two later
+`glClientWaitSync(…, 0)` says it landed: the id nearest the centre goes to the controller,
+which reads the one record back from its VBO, fetches the part's names file (or the tile's
+ids) and the close approaches if it has not, and sends `SkyCards` JSON to the page
+(`onSkyObjectPicked`, `web/src/skyCatalog.ts`). Bodies behind a planet can still be picked;
+Observe does not pick. Native: `SOLARSYSTEM_PICK=x,y[,frame]` logs `[SkyPick] {…}`, and `SOLARSYSTEM_STARS=on|off|auto` is `?stars=`.
+
+**Web.** `skyCatalog.ts`: the card, the **Real asteroids** switch and **Real star field**
+select (persisted; `?asteroids=0|1`, `?stars=auto|on|off`), and the sky-event panel's **Next NEO
+flyby** chip (`GetNextNeoFlybyJson`: the next CAD approach after the date). Exports
+`PickSkyObject`, `ClearSkySelection`, `Set/GetRealStarField`, `Set/GetRealSmallBodies`,
+`GetSkyCatalogJson`, `GetNextNeoFlybyJson`.
+
+**Not done.** WebGPU draws neither pass yet (`// webgpu: replaced`). Proper motion is applied
+once, to J2000, not per date. Non-gravitational forces are not integrated (a REBOUNDx force
+cannot carry JPL's A1–A3, and a Python force would replace REBOUNDx's GR). The 60 fps-on-an-iGPU
+target for a million rocks is not measured here: CI and this repository's checks run on
+llvmpipe.
+
+## 16. Common pitfalls
 
 1. Do not use a blocking main loop on WASM.
 2. Do not spawn `std::thread` in the web build.
@@ -2096,7 +2189,7 @@ the craft during its last hours. Dates are the ephemeris's UTC-ish Julian dates 
 
 ---
 
-## 16. Local verification (summary)
+## 17. Local verification (summary)
 
 ```bash
 ./build-web.sh
@@ -2131,7 +2224,7 @@ Full scenarios: [docs/plans/TESTING_GUIDE.md](plans/TESTING_GUIDE.md).
 
 ---
 
-## 17. Related documentation
+## 18. Related documentation
 
 | Document | Purpose |
 |----------|---------|

@@ -10,6 +10,7 @@ import { PlanetExplorer } from './planetExplorer';
 import { createProgressCallbacks } from './progressOverlay';
 import { createMusicPlayer } from './music';
 import { initSettingsPanel } from './settingsPanel';
+import { initSkyCatalogUi } from './skyCatalog';
 import { initSystemPicker, loadSystemIndex, SOL_SYSTEM_ID, systemFactsUrl } from './systemPicker';
 import { initTimelineEditor } from './timelineEditor';
 import { initFlightPlanner } from './flightPlanner';
@@ -59,6 +60,16 @@ const skyEventChip = queryRequired('next-sky-event');
 const skyEventText = queryRequired('next-sky-event-text');
 const skyEventJump = queryRequired('next-sky-event-jump', HTMLButtonElement);
 const skyEventLandmark = queryRequired('next-sky-event-landmark', HTMLButtonElement);
+const skyObjectCard = queryRequired('sky-object-card');
+const skyObjectCardTitle = queryRequired('sky-object-card-title');
+const skyObjectCardSubtitle = queryRequired('sky-object-card-subtitle');
+const skyObjectCardFacts = queryRequired('sky-object-card-facts');
+const skyObjectCardClose = queryRequired('sky-object-card-close', HTMLButtonElement);
+const neoFlybyChip = queryRequired('next-neo-flyby');
+const neoFlybyText = queryRequired('next-neo-flyby-text');
+const neoFlybyJump = queryRequired('next-neo-flyby-jump', HTMLButtonElement);
+const realAsteroidsInput = queryRequired('real-asteroids-enabled', HTMLInputElement);
+const realStarsSelect = queryRequired('real-stars-mode', HTMLSelectElement);
 const stormChip = queryRequired('next-storm');
 const stormText = queryRequired('next-storm-text');
 const stormPlay = queryRequired('next-storm-play', HTMLButtonElement);
@@ -504,6 +515,30 @@ void startModule()
                         console.error('[Systems] facts failed to load:', error);
                     });
             };
+            // The real sky (ARCHITECTURE §15): a click picks an asteroid or star, the card shows it.
+            const skyCatalog = initSkyCatalogUi({
+                runtime,
+                search: window.location.search,
+                elements: {
+                    canvas,
+                    card: skyObjectCard,
+                    cardTitle: skyObjectCardTitle,
+                    cardSubtitle: skyObjectCardSubtitle,
+                    cardFacts: skyObjectCardFacts,
+                    cardClose: skyObjectCardClose,
+                    flybyChip: neoFlybyChip,
+                    flybyText: neoFlybyText,
+                    flybyJump: neoFlybyJump,
+                    smallBodiesInput: realAsteroidsInput,
+                    starFieldSelect: realStarsSelect,
+                },
+            });
+            registerWasmCallbacks({ onSkyObjectPicked: (json: string) => skyCatalog.showCard(json) });
+            window.setInterval(() => {
+                if (!document.hidden) {
+                    skyCatalog.refresh();
+                }
+            }, 2000);
             let linkSystemArrived = false;
             registerWasmCallbacks({
                 onSystemChanged: (id: string, phase: number) => {

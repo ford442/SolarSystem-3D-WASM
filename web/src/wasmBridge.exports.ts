@@ -68,6 +68,14 @@ export interface CachedCwrapExports {
     launchCmeNow: () => void;
     playSpaceWeatherEvent: (index: number) => number;
     jumpToSpaceWeatherDate: (isoUtc: string) => number;
+    pickSkyObject: (x: number, y: number) => void;
+    clearSkySelection: () => void;
+    setRealStarField: (mode: number) => void;
+    getRealStarField: () => number;
+    setRealSmallBodies: (enabled: number) => void;
+    getRealSmallBodies: () => number;
+    getSkyCatalogJson: () => string;
+    getNextNeoFlybyJson: () => string;
     getSpaceWeatherJson: () => string;
     setXrSessionActive: (active: number) => void;
     setXrBaseLayerFramebuffer: (framebuffer: number) => void;
@@ -172,6 +180,14 @@ export function createCachedCwrapExports(cwrap: SolarSystemCwrap): CachedCwrapEx
     launchCmeNow: cwrap('LaunchCmeNow', null, []),
     playSpaceWeatherEvent: cwrap('PlaySpaceWeatherEvent', 'number', ['number']),
     jumpToSpaceWeatherDate: cwrap('JumpToSpaceWeatherDate', 'number', ['string']),
+    pickSkyObject: cwrap('PickSkyObject', null, ['number', 'number']),
+    clearSkySelection: cwrap('ClearSkySelection', null, []),
+    setRealStarField: cwrap('SetRealStarField', null, ['number']),
+    getRealStarField: cwrap('GetRealStarField', 'number', []),
+    setRealSmallBodies: cwrap('SetRealSmallBodies', null, ['number']),
+    getRealSmallBodies: cwrap('GetRealSmallBodies', 'number', []),
+    getSkyCatalogJson: cwrap('GetSkyCatalogJson', 'string', []),
+    getNextNeoFlybyJson: cwrap('GetNextNeoFlybyJson', 'string', []),
     getSpaceWeatherJson: cwrap('GetSpaceWeatherJson', 'string', []),
     setXrSessionActive: cwrap('SetXrSessionActive', null, ['number']),
     setXrBaseLayerFramebuffer: cwrap('SetXrBaseLayerFramebuffer', null, ['number']),
@@ -209,4 +225,4 @@ export function createCachedCwrapExports(cwrap: SolarSystemCwrap): CachedCwrapEx
     };
 }
 
-export const EXPORT_COUNT = 100;
+export const EXPORT_COUNT = 108;

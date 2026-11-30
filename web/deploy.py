@@ -20,10 +20,11 @@ PROJECT_ROOT = WEB_DIR.parent
 DEFAULT_APP_SOURCE = WEB_DIR / "dist"
 DEFAULT_ASSET_SOURCE = PROJECT_ROOT / "resource"
 DEFAULT_MANIFEST = DEFAULT_ASSET_SOURCE / "asset-manifest.json"
-ASSET_DIRECTORIES = ("textures", "textures_low", "textures_mid", "sounds", "terrain")
+ASSET_DIRECTORIES = ("textures", "textures_low", "textures_mid", "sounds", "terrain", "smallbodies", "stars")
 # Uploaded when present: sounds are Git LFS, and terrain/ is what scripts/bake-terrain-tiles.py
-# wrote (a body without its tiles stays the sphere).
-OPTIONAL_DIRECTORIES = ("sounds", "terrain")
+# wrote (a body without its tiles stays the sphere); smallbodies/ and stars/ are what
+# scripts/bake-small-bodies.py and bake-gaia-tiles.py wrote (docs/ARCHITECTURE.md §15).
+OPTIONAL_DIRECTORIES = ("sounds", "terrain", "smallbodies", "stars")
 
 
 def env(name: str, default: str | None = None) -> str | None:

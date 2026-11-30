@@ -8,6 +8,8 @@
     "ru": "Солнечная система"
   },
   "distancePc": 0,
+  "raDeg": null,
+  "decDeg": null,
   "spectralType": "G2V",
   "habitableZoneAu": null,
   "star": {

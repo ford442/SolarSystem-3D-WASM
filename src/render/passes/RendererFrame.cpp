@@ -22,6 +22,7 @@
 #include "gfx/rhi/RhiTypes.h"
 #include "render/MagneticFieldBloom.h"
 #include "render/MagneticFieldLineRenderer.h"
+#include "render/SkyCatalogRenderer.h"
 #include "render/SolarWindRenderer.h"
 #include "render/graph/FrameGraph.h"
 #include "render/graph/FramePlan.h"
@@ -93,6 +94,9 @@ void Renderer::DescribeFrame(const FrameContext& ctx, int viewCount, FramePlan::
     f.flatCorona = !volumetricCorona;
     f.coronaVolume = volumetricCorona;
     f.asteroids = scene.asteroidField && scene.sun;
+    // The real sky (docs/ARCHITECTURE.md §15): declared only with something resident to draw.
+    f.starField = !f.observe && _skyCatalog && scene.starField && !scene.starField->explore.empty();
+    f.smallBodies = !f.observe && _skyCatalog && scene.smallBodies && !scene.smallBodies->draws.empty();
 
     // The advection (with the MagnetosphereUBO upload) is declared whenever the wind has
     // particles; the graph keeps it only if a solar-wind pass reads its result.
@@ -115,6 +119,7 @@ void Renderer::DescribeFrame(const FrameContext& ctx, int viewCount, FramePlan::
     f.distances = mono && !f.observe && (_overlayToggles.planetStarDistances || _overlayToggles.satelliteDistances);
     f.hints = mono && !f.observe && _overlayToggles.hints;
     f.screenFade = mono && ctx.hud && ctx.hud->fadeAmount > 0.0f && _screenFadeShader && _screenFadeVao;
+    f.skyPick = mono && !f.observe && _skyCatalog && _skyCatalog->PendingPick() && (f.starField || f.smallBodies);
     f.uploads = true;
 }
 
@@ -229,6 +234,10 @@ void Renderer::ConfigureMainShaders(const FrameContext& ctx) {
                : glm::perspective(glm::radians(45.0f), ctx.view.aspect, ctx.view.nearPlane, ctx.view.farPlane);
 
     _mainSkyBoxShader->Use();
+    // Dimmed under the real star field (§15): the cubemap's painted stars are in a frame of
+    // their own, so they fade and its Milky Way glow stays. 1 (unchanged) otherwise.
+    const bool realStars = ctx.scene.starField && !ctx.scene.starField->explore.empty() && !ctx.scene.observeActive;
+    _mainSkyBoxShader->SetFloat("dim", realStars ? ctx.scene.starField->skyboxDim : 1.0f);
     _mainSkyBoxShader->SetMat4("view", glm::mat4(glm::mat3(ctx.view.view)));
     _mainSkyBoxShader->SetMat4("projection", skyBoxProjection);
 

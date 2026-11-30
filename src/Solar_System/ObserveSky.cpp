@@ -356,8 +356,15 @@ glm::vec3 ObserveSky::GeomagneticPoleInHorizon(double latDeg, double lonDeg) {
     return glm::vec3(glm::normalize(glm::dvec3(glm::dot(pole, east), glm::dot(pole, up), -glm::dot(pole, north))));
 }
 
+float ObserveSky::TelescopeGain(float fovDeg) {
+    if (!(fovDeg > 0.0f) || fovDeg > 2.0f) {
+        return 0.0f;
+    }
+    return 3.0f + 2.5f * std::log10(2.0f / fovDeg);
+}
+
 void ObserveSky::Render(const Observer::Sky& sky, const Frame& frame, unsigned int moonTexture, const Air* air,
-                        const Aurora* aurora) {
+                        const Aurora* aurora, const ExtraStars& extraStars) {
     const Observer::SkyBody& sun = sky.bodies[Observer::kSkySun];
     const Observer::SkyBody& moon = sky.bodies[Observer::kSkyMoon];
     // Light comes from where the Sun is; its disc is drawn where refraction shows it.
@@ -515,13 +522,22 @@ void ObserveSky::Render(const Observer::Sky& sky, const Frame& frame, unsigned i
         _spriteShader->Use();
     }
 
+    // A telescope field reaches fainter stars than the eye (SetTelescopeGain); planets, the
+    // constellation lines and the sky itself keep the naked-eye limit.
+    const float starLimit = limit + _telescopeGain;
     _spriteShader->SetMat3("starRotation", starRotation);
-    _spriteShader->SetFloat("limitMag", limit);
+    _spriteShader->SetFloat("limitMag", starLimit);
     _spriteShader->SetVec2("viewportPx", static_cast<float>(frame.viewportWidth), static_cast<float>(frame.viewportHeight));
 
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE);
     DrawBatch(_starBatch, DrawnStarCount());
+    if (extraStars) {
+        extraStars(starRotation, starLimit);
+        _spriteShader->Use();
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+    }
     DrawBatch(_additiveBatch, _additiveBatch.count);
 
     // 3. The Moon, an alpha-blended lit disc so it hides what is behind it.

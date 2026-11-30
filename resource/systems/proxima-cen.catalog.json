@@ -7,6 +7,8 @@
       "ru": "Проксима Центавра"
     },
     "distancePc": 1.301,
+    "raDeg": 217.39347,
+    "decDeg": -62.67618,
     "spectralType": "M5.5 V",
     "starColor": "#ffb466",
     "habitableZoneAu": {

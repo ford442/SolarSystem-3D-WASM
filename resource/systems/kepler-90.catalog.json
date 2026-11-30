@@ -7,6 +7,8 @@
       "ru": "Kepler-90"
     },
     "distancePc": 848.254,
+    "raDeg": 284.43346,
+    "decDeg": 49.30512,
     "spectralType": null,
     "starColor": "#fff4f3",
     "habitableZoneAu": {

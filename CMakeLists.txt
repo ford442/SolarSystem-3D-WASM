@@ -76,6 +76,9 @@ set(SOLARSYSTEM_SOURCES_CORE
     src/PlanetSystemLoader.cpp
     src/CameraController.cpp
     src/TerrainController.cpp
+    src/SmallBodyController.cpp
+    src/StarFieldController.cpp
+    src/SkyPicking.cpp
     src/GpuContextRestore.cpp
     src/Cinematics.cpp
     src/SceneQueries.cpp
@@ -91,6 +94,7 @@ set(SOLARSYSTEM_SOURCES_CORE
     src/render/passes/ScenePasses.cpp
     src/render/passes/ShellPasses.cpp
     src/render/passes/StarPasses.cpp
+    src/render/passes/SkyCatalogPasses.cpp
     src/render/passes/OverlayPasses.cpp
     src/render/passes/SpaceWeatherPasses.cpp
     src/render/passes/HudPasses.cpp
@@ -127,6 +131,7 @@ set(SOLARSYSTEM_SOURCES_AUX
     src/gfx/GlCapabilities.cpp
     src/gfx/ShadowMapFBO.cpp
     src/gfx/HDR.cpp
+    src/gfx/IdPicker.cpp
     src/gfx/FloatLutTexture.cpp
     src/gfx/FrameUniforms.cpp
     src/gfx/GpuResourceRegistry.cpp
@@ -136,6 +141,8 @@ set(SOLARSYSTEM_SOURCES_AUX
     src/gfx/SurfacePatchMesh.cpp
     # render/: overlays and post effects built on gfx/
     src/render/LensFlare.cpp
+    src/render/SkyCatalogRenderer.cpp
+    src/render/SkyPick.cpp
     src/render/TextRenderer.cpp
     src/render/OrbitPathRenderer.cpp
     src/render/MissionPathRenderer.cpp
@@ -168,6 +175,10 @@ set(SOLARSYSTEM_SOURCES_AUX
     src/astro/Observer.cpp
     src/astro/LunarTheory.cpp
     src/astro/StarCatalog.cpp
+    src/astro/HealPix.cpp
+    src/astro/SmallBodyCatalog.cpp
+    src/astro/StarTiles.cpp
+    src/astro/SkyCards.cpp
     src/astro/MissionCatalog.cpp
     src/astro/flight/FlightConstants.cpp
     src/astro/flight/StateVector.cpp
