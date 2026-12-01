@@ -19,13 +19,13 @@ class PassTimings;
  *
  * Order (one view, or both XR eyes per block):
  *   solar-wind-update
- *   per view: observe-sky | skybox, orbit-paths, mission-paths, xr-pointers, corona
+ *   per view: observe-sky | skybox, star-field, orbit-paths, mission-paths, xr-pointers, corona
  *   per component: shadow:<name> (or one shadow-clear with shadows off), then scene:<name>/<view>
- *   per view: corona-volume, asteroids, solar-wind, magnetic-fields, magnetic-bloom(+composite),
- *             aurora-bloom(+composite)
+ *   per view: corona-volume, asteroids, small-bodies, solar-wind, magnetic-fields,
+ *             magnetic-bloom(+composite), aurora-bloom(+composite)
  *   mono: proxy-labels, star-glow, hdr-composite, lens-flare
  *   mono: observe-hud | distances, hints; screen-fade
- *   uploads, loading-progress
+ *   sky-pick (a click on the sky: its own id target, read back later), uploads, loading-progress
  *
  * There is one shadow map: component N's shadow pass overwrites what N-1's colour passes read,
  * so the graph's write-after-read edge is what keeps every view's colour pass between them.
@@ -67,6 +67,9 @@ struct Features {
     bool flatCorona = false;
     bool coronaVolume = false;
     bool asteroids = false;
+    bool starField = false;       // the real stars behind the scene (Explore; §15)
+    bool smallBodies = false;     // the real asteroids and comets (§15)
+    bool skyPick = false;         // mono, a pick is pending and something pickable is drawn
     bool solarWindSystem = false; // the particle system exists: its advection is declared
     bool solarWind = false;       // the particles are drawn
     bool magneticFields = false;
@@ -98,6 +101,7 @@ public:
     virtual void SolarWindUpdate(rhi::CommandList& cmd) = 0;
     virtual void ObserveSkyPass(rhi::CommandList& cmd, int view) = 0;
     virtual void SkyBoxPass(rhi::CommandList& cmd, int view) = 0;
+    virtual void StarField(rhi::CommandList& cmd, int view) = 0;
     virtual void OrbitPaths(rhi::CommandList& cmd, int view) = 0;
     virtual void MissionPaths(rhi::CommandList& cmd, int view) = 0;
     virtual void XrPointers(rhi::CommandList& cmd, int view) = 0;
@@ -109,6 +113,7 @@ public:
 
     virtual void CoronaVolume(rhi::CommandList& cmd, int view) = 0;
     virtual void Asteroids(rhi::CommandList& cmd, int view) = 0;
+    virtual void SmallBodies(rhi::CommandList& cmd, int view) = 0;
     virtual void SolarWind(rhi::CommandList& cmd, int view) = 0;
     /** The ribbons; `restoreState` when no bloom pass follows to put the GL state back. */
     virtual void MagneticFields(rhi::CommandList& cmd, int view, bool restoreState) = 0;
@@ -127,13 +132,15 @@ public:
     virtual void Distances(rhi::CommandList& cmd) = 0;
     virtual void Hints(rhi::CommandList& cmd) = 0;
     virtual void ScreenFade(rhi::CommandList& cmd) = 0;
+    /** Draw the pickable stars and small bodies as ids around the click and start the readback. */
+    virtual void SkyPick(rhi::CommandList& cmd) = 0;
     virtual void Uploads(rhi::CommandList& cmd) = 0;
     virtual void LoadingProgress(rhi::CommandList& cmd) = 0;
 };
 
 /** Resources the plan declares, for whoever maps them onto GPU objects after Compile(). */
 struct Resources {
-    FrameGraph::ResourceHandle backbuffer, depth, shadowMap, hdrColor, particles;
+    FrameGraph::ResourceHandle backbuffer, depth, shadowMap, hdrColor, particles, pickTarget;
     FrameGraph::ResourceHandle fieldBloom, auroraBloom; // transients; aliased onto one chain when they can be
 };
 

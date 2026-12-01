@@ -51,6 +51,14 @@ struct QualityTierSettings {
     int solarWindParticles;
     int auroraMode;
     int photosphereMode;
+    // The real sky (docs/ARCHITECTURE.md §15). Small bodies: how many of the brightest (by H)
+    // are drawn as GPU-solved points (0: none, nothing fetched); with realBelt the procedural
+    // belt and Kuiper disk give way to the real ones once those are resident (Medium+), else
+    // the main belt stays procedural and the budget goes to the other families. Stars: the
+    // faintest Gaia G streamed (6: the preloaded base layer only, nothing fetched).
+    int smallBodyBudget;
+    bool realBelt;
+    float starMagnitudeLimit;
     const char* name;
 };
 

@@ -29,6 +29,7 @@
 #include "render/MissionPathRenderer.h"    // IWYU pragma: keep (~Renderer destroys the unique_ptrs)
 #include "render/OrbitPathRenderer.h"
 #include "render/SolarWindRenderer.h" // IWYU pragma: keep (~Renderer destroys the unique_ptr)
+#include "render/SkyCatalogRenderer.h"
 #include "render/TextRenderer.h"
 #include "render/XrPointerRenderer.h"
 #include "render/terrain/TerrainRenderer.h"
@@ -156,6 +157,7 @@ void Renderer::Init(const SimState& sim, FT_Library ft, glm::ivec2 display) {
     _terrainVariants.fill(nullptr);
     _terrainShadowShader = nullptr;
     _xrPointerRenderer = std::make_unique<XrPointerRenderer>();
+    _skyCatalog = std::make_unique<SkyCatalogRenderer>(_shaders);
     _magneticFieldRenderer = std::make_unique<MagneticFieldLineRenderer>();
     {
         const auto fieldQuality = GetQualitySettings(sim.qualityPreset, sim.isMobileWeb);
@@ -188,6 +190,7 @@ void Renderer::Release() {
     _surfacePatch.reset();
     _surfacePatchKey = SurfacePatchKey{};
     _terrainRenderer.reset();
+    _skyCatalog.reset();
     _observeSky.reset();
     _lensFlare.reset();
     _skyBox.reset();

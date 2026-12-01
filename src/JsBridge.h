@@ -11,6 +11,7 @@ void NotifyMusicDuck(float duck);
 void NotifyNearestPlanetChanged(int jsIndex);
 void NotifyMissionFocused(int index);
 void NotifySystemChanged(const char* id, int phase);
+void NotifySkyObjectPicked(const char* json);
 
 #else
 
@@ -22,6 +23,7 @@ inline void NotifyMusicDuck(float) {}
 inline void NotifyNearestPlanetChanged(int) {}
 inline void NotifyMissionFocused(int) {}
 inline void NotifySystemChanged(const char*, int) {}
+inline void NotifySkyObjectPicked(const char*) {}
 
 #endif
 

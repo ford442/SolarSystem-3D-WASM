@@ -16,6 +16,8 @@ export interface WasmModuleCallbacks {
      * scene is now `id` (bodies, focus indices and facts changed), 2 faded in, -1 refused.
      */
     onSystemChanged?: (id: string, phase: number) => void;
+    /** A click on the sky resolved: SkyCards JSON (src/astro/SkyCards.cpp) or {"kind":"none"}. */
+    onSkyObjectPicked?: (json: string) => void;
 }
 
 type CallbackKey = keyof WasmModuleCallbacks;

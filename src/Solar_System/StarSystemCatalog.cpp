@@ -259,6 +259,8 @@ std::unique_ptr<System> ParseRuntimeJson(const Json::Value& document, std::strin
     system->nameEn = Widen(document["name"]["en"].AsString(system->id));
     system->nameRu = Widen(document["name"]["ru"].AsString(document["name"]["en"].AsString(system->id)));
     system->distancePc = document["distancePc"].AsNumber();
+    system->raDeg = document["raDeg"].AsNumber();
+    system->decDeg = document["decDeg"].AsNumber();
     system->spectralType = document["spectralType"].AsString("");
     system->habitableZoneInnerAu = document["habitableZoneAu"]["innerAu"].AsNumber();
     system->habitableZoneOuterAu = document["habitableZoneAu"]["outerAu"].AsNumber();

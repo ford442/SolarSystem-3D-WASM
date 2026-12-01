@@ -7,6 +7,8 @@
       "ru": "TRAPPIST-1"
     },
     "distancePc": 12.43,
+    "raDeg": 346.62639,
+    "decDeg": -5.04346,
     "spectralType": "M8.0 V",
     "starColor": "#ffa74e",
     "habitableZoneAu": {

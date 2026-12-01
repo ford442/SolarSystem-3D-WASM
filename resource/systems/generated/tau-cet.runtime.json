@@ -8,6 +8,8 @@
     "ru": "Тау Кита"
   },
   "distancePc": 3.603,
+  "raDeg": 26.0093,
+  "decDeg": -15.9338,
   "spectralType": "G8.5V",
   "habitableZoneAu": {
     "innerAu": 0.67082,

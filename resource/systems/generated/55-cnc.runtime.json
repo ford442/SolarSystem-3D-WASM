@@ -8,6 +8,8 @@
     "ru": "55 Рака"
   },
   "distancePc": 12.586,
+  "raDeg": 133.14684,
+  "decDeg": 28.32982,
   "spectralType": "G8 V",
   "habitableZoneAu": {
     "innerAu": 0.76003,

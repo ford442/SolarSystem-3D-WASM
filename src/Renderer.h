@@ -18,6 +18,7 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -42,6 +43,7 @@ class MissionPathRenderer;
 class OrbitPathRenderer;
 class ShadowMapFBO;
 class SkyBox;
+class SkyCatalogRenderer;
 class SolarWindRenderer;
 class SpaceWeatherUniformBuffer;
 struct SpaceWeatherUniformData;
@@ -181,6 +183,15 @@ public:
     /** Brightest catalog stars Observe draws right now (0 without its shaders). */
     int ObserveStarsDrawn() const;
     int ObserveConstellationSegments() const;
+    /**
+     * The real small bodies' and stars' buffers and the sky pick (docs/ARCHITECTURE.md §15):
+     * SmallBodyController and StarFieldController upload through it. Null before Init().
+     */
+    SkyCatalogRenderer* SkyCatalog() { return _skyCatalog.get(); }
+    /** A click at window pixel `pixel` (origin bottom-left): the next mono frame picks there. */
+    void RequestSkyPick(glm::vec2 pixel);
+    /** Once a pick's readback has landed (a frame or two later): the id under the click, 0 for none. */
+    std::optional<std::uint32_t> TakeSkyPickResult();
     /** Delete the GPU copies of terrain tiles the cache evicted (Terrain::TileCache::TakeEvicted). */
     void ForgetTerrainTiles(const std::vector<uint64_t>& uids);
     /** Terrain tiles with a GPU copy, for the [Terrain] log line. */
@@ -192,6 +203,7 @@ private:
     void SolarWindUpdate(rhi::CommandList& cmd) override;
     void ObserveSkyPass(rhi::CommandList& cmd, int view) override;
     void SkyBoxPass(rhi::CommandList& cmd, int view) override;
+    void StarField(rhi::CommandList& cmd, int view) override;
     void OrbitPaths(rhi::CommandList& cmd, int view) override;
     void MissionPaths(rhi::CommandList& cmd, int view) override;
     void XrPointers(rhi::CommandList& cmd, int view) override;
@@ -201,6 +213,7 @@ private:
     void SceneComponent(rhi::CommandList& cmd, int view, std::size_t component) override;
     void CoronaVolume(rhi::CommandList& cmd, int view) override;
     void Asteroids(rhi::CommandList& cmd, int view) override;
+    void SmallBodies(rhi::CommandList& cmd, int view) override;
     void SolarWind(rhi::CommandList& cmd, int view) override;
     void MagneticFields(rhi::CommandList& cmd, int view, bool restoreState) override;
     void MagneticBloom(rhi::CommandList& cmd, int view, std::uint32_t bloomSlot) override;
@@ -215,6 +228,7 @@ private:
     void Distances(rhi::CommandList& cmd) override;
     void Hints(rhi::CommandList& cmd) override;
     void ScreenFade(rhi::CommandList& cmd) override;
+    void SkyPick(rhi::CommandList& cmd) override;
     void Uploads(rhi::CommandList& cmd) override;
     void LoadingProgress(rhi::CommandList& cmd) override;
 
@@ -248,6 +262,8 @@ private:
     void DrawMagneticFieldRibbons(const FrameContext& ctx, float ribbonWidthScale, float opacityScale);
     /** Observe mode: the ground-level sky pass (replaces every scene pass). */
     void RenderObserveSky(const FrameContext& ctx);
+    /** Observe: the Gaia layers deeper than the Bright Star Catalogue (ObserveSky::ExtraStars). */
+    void DrawObserveDeepStars(const FrameContext& ctx, const glm::mat3& starRotation, float limitMag);
     /** Observe mode: compass, body labels and the readout line, drawn over the sky. */
     void RenderObserveHud(const FrameContext& ctx);
     /** Compass points and body/star names projected onto `_observeFrame`; `textScale` grows them for a headset. */
@@ -372,6 +388,8 @@ private:
     Shader* _terrainShadowShader = nullptr;
     // Null if its shaders failed to compile; Observe then draws an empty sky.
     std::unique_ptr<ObserveSky> _observeSky;
+    // The real small bodies and star field, and the sky pick (render/passes/SkyCatalogPasses.cpp).
+    std::unique_ptr<SkyCatalogRenderer> _skyCatalog;
     std::unique_ptr<OrbitPathRenderer> _orbitPathRenderer;
     std::unique_ptr<XrPointerRenderer> _xrPointerRenderer;
     std::unique_ptr<MagneticFieldLineRenderer> _magneticFieldRenderer;

@@ -20,6 +20,7 @@ enum class TextureFormat : std::uint8_t {
     Depth24,  // renderbuffer depth beside a colour target
     Depth32F, // the shadow map
     Buffer,   // not a texture: a GPU buffer the graph tracks (particle state)
+    R32Ui,    // integer ids (the sky pick target)
 };
 
 /** Size and format of a render target or tracked buffer; two transients with equal descs may share memory. */

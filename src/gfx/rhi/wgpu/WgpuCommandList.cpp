@@ -32,6 +32,7 @@ wgpu::TextureFormat ToWgpu(TextureFormat format) {
         case TextureFormat::Rgba16F: return wgpu::TextureFormat::RGBA16Float;
         case TextureFormat::Depth24: return wgpu::TextureFormat::Depth24Plus;
         case TextureFormat::Depth32F: return wgpu::TextureFormat::Depth32Float;
+        case TextureFormat::R32Ui: return wgpu::TextureFormat::R32Uint;
         case TextureFormat::Unknown:
         case TextureFormat::Buffer: break;
     }
@@ -43,6 +44,7 @@ std::uint32_t BytesPerTexel(TextureFormat format) {
         case TextureFormat::Rgba8: return 4;
         case TextureFormat::Rgba16F: return 8;
         case TextureFormat::Depth32F: return 4;
+        case TextureFormat::R32Ui: return 4;
         default: return 0;
     }
 }

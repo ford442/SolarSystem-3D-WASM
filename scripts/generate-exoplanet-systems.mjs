@@ -41,6 +41,8 @@ const COLUMNS = [
   'pl_name',
   'pl_letter',
   'sy_dist',
+  'ra',
+  'dec',
   'st_spectype',
   'st_teff',
   'st_rad',
@@ -528,6 +530,10 @@ function buildSystem(spec, rows) {
       id: spec.id,
       name: { en: spec.en, ru: spec.ru },
       distancePc: round(distancePc, 3),
+      // J2000 position of the host (the archive's, Gaia DR3 where it has one): where the real
+      // star field is re-projected from when this system is active (docs/ARCHITECTURE.md §15).
+      raDeg: round(num(host.ra), 5),
+      decDeg: round(num(host.dec), 5),
       spectralType,
       starColor: blackbodyHex(teff),
       habitableZoneAu: hz,

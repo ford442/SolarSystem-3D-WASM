@@ -6,6 +6,8 @@
 #include "FlightController.h"
 #include "FrameProfiler.h"
 #include "IAppModule.h"
+#include "SmallBodyController.h"
+#include "StarFieldController.h"
 #include "MissionController.h"
 #include "ObserveState.h"
 #include "FrameContext.h"
@@ -202,6 +204,25 @@ public:
     /** SpaceWeather::State::ToJson for this frame, with the renderer's settings. */
     std::string GetSpaceWeatherJson() const { return _spaceWeather.ToJson(_simState); }
 
+    // --- The real sky (SmallBodyController, StarFieldController; ARCHITECTURE §15) ----------
+    /**
+     * A click on the canvas at backing-store pixel (x, y), origin top-left: the next frame draws
+     * the stars and small bodies around it as ids, and once the readback lands (a frame or two
+     * later) the page gets the object's card through onSkyObjectPicked.
+     */
+    void PickSkyObject(float x, float y);
+    void ClearSkySelection();
+    /** -1 auto (on outside Sol), 0 off, 1 on: the real star field behind the scene. */
+    void SetRealStarField(int mode) { _starField.SetMode(mode); }
+    int GetRealStarField() const { return _starField.Mode(); }
+    /** The real asteroids and comets (on by default where the tier has a budget). */
+    void SetRealSmallBodies(bool enabled) { _smallBodies.SetEnabled(enabled); }
+    bool GetRealSmallBodies() const { return _smallBodies.Enabled(); }
+    /** {"smallBodies":{…},"stars":{…},"lastPick":…}: what is resident, for the page and the perf HUD. */
+    std::string GetSkyCatalogJson() const;
+    /** The next close approach of a near-Earth object to Earth after the current date. */
+    std::string GetNextNeoFlybyJson();
+
     // --- Timelines and capture (Cinematics.cpp; web/src/timeline.ts, web/src/capture.ts) --
     /**
      * Start an offline capture: frames now come only from StepCaptureFrame, each a fixed step
@@ -381,8 +402,22 @@ private:
     SpaceWeatherController _spaceWeather{_moduleContext};
     MissionController _missions{_moduleContext, _camera};
     FlightController _flight{_moduleContext, _missions};
+    SmallBodyController _smallBodies{_moduleContext, _renderer};
+    StarFieldController _starField{_moduleContext, _renderer};
     /** Updated and contributing to the snapshot once a frame, in this order (RenderFrame). */
-    std::array<IAppModule*, 4> _modules{&_missions, &_flight, &_terrain, &_spaceWeather};
+    std::array<IAppModule*, 6> _modules{&_missions, &_flight, &_terrain, &_spaceWeather, &_smallBodies, &_starField};
+    /** The procedural belt and Kuiper disk give way once the real ones are drawn (Medium+). */
+    void ApplyRealBelt();
+    /** Land a finished sky-pick readback: select the object and send its card to the page. */
+    void PollSkyPick();
+    std::string _lastSkyPickJson; // the last card, for native logs and GetSkyCatalogJson
+    // SOLARSYSTEM_PICK=x,y[,frame] (native): pick at that pixel once that many frames have run.
+    struct ScriptedPick {
+        bool armed = false;
+        float x = 0.0f, y = 0.0f;
+        int frame = 0;
+    } _scriptedPick;
+    int _framesRun = 0;
     /** Input took the camera back: stop mission follow and the flight chase. */
     void StopCameraFollow() {
         _missions.Stop();

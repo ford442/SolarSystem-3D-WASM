@@ -101,7 +101,14 @@ void Renderer::RenderObserveSky(const FrameContext& ctx) {
         auroraPtr = &aurora;
     }
     _observeSky->SetConstellationsVisible(ctx.scene.observe && ctx.scene.observe->constellations);
-    _observeSky->Render(*ctx.scene.observeSky, frame, ctx.scene.observeMoonTexture, airPtr, auroraPtr);
+    _observeSky->SetTelescopeGain(ctx.xr ? 0.0f : ObserveSky::TelescopeGain(ctx.view.zoomDeg));
+    ObserveSky::ExtraStars deepStars;
+    if (ctx.scene.starField && !ctx.scene.starField->observe.empty() && _skyCatalog) {
+        deepStars = [this, &ctx](const glm::mat3& starRotation, float limitMag) {
+            DrawObserveDeepStars(ctx, starRotation, limitMag);
+        };
+    }
+    _observeSky->Render(*ctx.scene.observeSky, frame, ctx.scene.observeMoonTexture, airPtr, auroraPtr, deepStars);
 
 #ifdef __EMSCRIPTEN__
     if (ctx.xr) {

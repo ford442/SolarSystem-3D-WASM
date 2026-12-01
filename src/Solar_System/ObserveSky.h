@@ -9,6 +9,7 @@
 #include "AtmosphereModel.h"
 #include <glm/glm.hpp>
 #include <algorithm>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -78,8 +79,15 @@ public:
      * `moonTexture` is the Moon's equirectangular diffuse map (GL_TEXTURE_2D, longitude 0 at the
      * centre, north at the top); 0 draws the plain lit disc until the Moon's system has loaded.
      */
+    /**
+     * Called right after the catalogue's stars and before the planets, Sun and Moon, with the
+     * equatorial-J2000 → horizon rotation and the limiting magnitude: Renderer draws the deeper
+     * Gaia layers there (docs/ARCHITECTURE.md §15), so the Moon's disc still hides them.
+     */
+    using ExtraStars = std::function<void(const glm::mat3& starRotation, float limitMag)>;
+
     void Render(const Observer::Sky& sky, const Frame& frame, unsigned int moonTexture = 0, const Air* air = nullptr,
-                const Aurora* aurora = nullptr);
+                const Aurora* aurora = nullptr, const ExtraStars& extraStars = {});
 
     /**
      * Colour factor for the Sun or Moon disc seen through the air at `apparentAltDeg`: the hue
@@ -91,6 +99,16 @@ public:
 
     /** Cap on how many of the brightest catalog stars are drawn (a quality tier's prefix). */
     void SetStarLimit(int count) { _starLimit = count < 0 ? 0 : count; }
+    /**
+     * Magnitudes a telescope field adds to the stars' limit (TelescopeGain), 0 for the eye.
+     * Planets and constellation lines keep the naked-eye limit.
+     */
+    void SetTelescopeGain(float magnitudes) { _telescopeGain = magnitudes < 0.0f ? 0.0f : magnitudes; }
+    /**
+     * A rough eyepiece gain for a field of view: 0 above 2° (the eye), then 3 + 2.5 log10(2° / fov)
+     * — binoculars at 2°, a small telescope's ~5.3 at 0.25°. A look, not an optics model.
+     */
+    static float TelescopeGain(float fovDeg);
     /** Constellation stick figures on/off (the Observe panel's toggle). */
     void SetConstellationsVisible(bool visible) { _constellationsVisible = visible; }
     bool ConstellationsVisible() const { return _constellationsVisible; }
@@ -162,6 +180,7 @@ private:
     bool _starsLoaded = false;
     bool _starsTried = false;
     int _starLimit = 5000;
+    float _telescopeGain = 0.0f;
     std::vector<StarCatalog::Constellation> _constellations;
     bool _constellationsTried = false;
     std::string _constellationError; // from the parse job; empty when the figures parsed

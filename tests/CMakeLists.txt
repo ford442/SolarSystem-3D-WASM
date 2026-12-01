@@ -20,6 +20,11 @@ set(SOLARSYSTEM_TEST_SOURCES
     ${CMAKE_SOURCE_DIR}/src/astro/Observer.cpp
     ${CMAKE_SOURCE_DIR}/src/astro/LunarTheory.cpp
     ${CMAKE_SOURCE_DIR}/src/astro/StarCatalog.cpp
+    ${CMAKE_SOURCE_DIR}/src/astro/HealPix.cpp
+    ${CMAKE_SOURCE_DIR}/src/astro/SmallBodyCatalog.cpp
+    ${CMAKE_SOURCE_DIR}/src/astro/StarTiles.cpp
+    ${CMAKE_SOURCE_DIR}/src/astro/SkyCards.cpp
+    ${CMAKE_SOURCE_DIR}/src/render/SkyPick.cpp
     ${CMAKE_SOURCE_DIR}/src/astro/MagneticFieldParams.cpp
     ${CMAKE_SOURCE_DIR}/src/astro/MagneticFieldModel.cpp
     ${CMAKE_SOURCE_DIR}/src/astro/MagneticFieldTracer.cpp
@@ -89,6 +94,9 @@ add_executable(SolarSystemTests
     test_lunar_theory.cpp
     test_seated_view.cpp
     test_star_catalog.cpp
+    test_small_bodies.cpp
+    test_star_tiles.cpp
+    test_sky_pick.cpp
     test_satellite_orbit.cpp
     test_eclipse_caster.cpp
     test_mission_catalog.cpp

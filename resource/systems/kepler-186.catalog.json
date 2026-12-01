@@ -7,6 +7,8 @@
       "ru": "Kepler-186"
     },
     "distancePc": 177.594,
+    "raDeg": 298.65274,
+    "decDeg": 43.95499,
     "spectralType": "M1",
     "starColor": "#ffce9b",
     "habitableZoneAu": {

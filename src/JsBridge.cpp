@@ -88,4 +88,16 @@ void NotifySystemChanged(const char* id, int phase) {
 }
 // clang-format on
 
+// A click on the sky resolved (docs/ARCHITECTURE.md §15): SkyCards JSON for the asteroid,
+// comet or star under it, or {"kind":"none"}.
+// clang-format off
+void NotifySkyObjectPicked(const char* json) {
+    EM_ASM({
+        if (typeof Module['onSkyObjectPicked'] === 'function') {
+            Module['onSkyObjectPicked'](UTF8ToString($0));
+        }
+    }, json);
+}
+// clang-format on
+
 #endif

@@ -349,6 +349,46 @@ export interface SolarSystemCwrap {
     argTypes: ['string'],
   ): (isoUtc: string) => number;
   (
+    ident: 'PickSkyObject',
+    returnType: null,
+    argTypes: ['number', 'number'],
+  ): (x: number, y: number) => void;
+  (
+    ident: 'ClearSkySelection',
+    returnType: null,
+    argTypes: [],
+  ): () => void;
+  (
+    ident: 'SetRealStarField',
+    returnType: null,
+    argTypes: ['number'],
+  ): (mode: number) => void;
+  (
+    ident: 'GetRealStarField',
+    returnType: 'number',
+    argTypes: [],
+  ): () => number;
+  (
+    ident: 'SetRealSmallBodies',
+    returnType: null,
+    argTypes: ['number'],
+  ): (enabled: number) => void;
+  (
+    ident: 'GetRealSmallBodies',
+    returnType: 'number',
+    argTypes: [],
+  ): () => number;
+  (
+    ident: 'GetSkyCatalogJson',
+    returnType: 'string',
+    argTypes: [],
+  ): () => string;
+  (
+    ident: 'GetNextNeoFlybyJson',
+    returnType: 'string',
+    argTypes: [],
+  ): () => string;
+  (
     ident: 'GetSpaceWeatherJson',
     returnType: 'string',
     argTypes: [],
@@ -666,6 +706,14 @@ export interface SolarSystemModule {
   _LaunchCmeNow: () => void;
   _PlaySpaceWeatherEvent: (index: number) => number;
   _JumpToSpaceWeatherDate: (isoUtc: number) => number;
+  _PickSkyObject: (x: number, y: number) => void;
+  _ClearSkySelection: () => void;
+  _SetRealStarField: (mode: number) => void;
+  _GetRealStarField: () => number;
+  _SetRealSmallBodies: (enabled: number) => void;
+  _GetRealSmallBodies: () => number;
+  _GetSkyCatalogJson: () => number;
+  _GetNextNeoFlybyJson: () => number;
   _GetSpaceWeatherJson: () => number;
   _SetXrSessionActive: (active: number) => void;
   _SetXrBaseLayerFramebuffer: (framebuffer: number) => void;

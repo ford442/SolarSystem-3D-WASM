@@ -30,6 +30,8 @@ void Application::ApplyQualityPreset(int preset) {
     _renderer.RebuildMissionPaths(_missions.Catalog(), _simState.qualityPreset);
     _renderer.RebuildMagneticFields(_simState.qualityPreset);
     _terrain.Configure(settings);
+    _smallBodies.Configure(settings);
+    _starField.Configure(settings);
     LogQualityTier(settings, _renderer.HdrEnabled(), _simState.shadowQuality, _simState.contextSamples);
 }
 

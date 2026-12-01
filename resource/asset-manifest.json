@@ -16,6 +16,9 @@
       "earth"
     ]
   },
+  "skyCatalogs": {
+    "description": "The real small bodies (scripts/bake-small-bodies.py → smallbodies/) and the Gaia star layers deeper than the preloaded base (scripts/bake-gaia-tiles.py → stars/), docs/ARCHITECTURE.md §15. Optional: without them the belt stays procedural and the star field is resource/sky/stars_base.bin."
+  },
   "directories": [
     "textures/",
     "textures_low/",
@@ -943,6 +946,16 @@
     },
     {
       "path": "terrain/earth/tileset.json",
+      "sha256": null,
+      "optional": true
+    },
+    {
+      "path": "smallbodies/index.json",
+      "sha256": null,
+      "optional": true
+    },
+    {
+      "path": "stars/index.json",
       "sha256": null,
       "optional": true
     }

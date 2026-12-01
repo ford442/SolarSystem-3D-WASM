@@ -8,6 +8,8 @@
     "ru": "51 Пегаса"
   },
   "distancePc": 15.461,
+  "raDeg": 344.36754,
+  "decDeg": 20.7691,
   "spectralType": "G5V",
   "habitableZoneAu": {
     "innerAu": 1.11547,

@@ -19,6 +19,7 @@ import {
     type PorkchopRequest,
 } from './flight.js';
 import { parseObserveStateJson, type ObserveState } from './observe.js';
+import { parseNeoFlybyJson, type NeoFlyby } from './skyCatalog.js';
 import { parseSkyEventJson, type NextSkyEvent } from './skyEvents.js';
 import { parseSpaceWeatherJson, type SpaceWeatherState } from './spaceWeather.js';
 import { createCachedCwrapExports } from './wasmBridge.exports.js';
@@ -281,6 +282,20 @@ export interface SolarSystemRuntime {
     /** Set the date to an ISO-8601 UTC instant (`&cme=`) with the wind on; false if it does not parse. */
     jumpToSpaceWeatherDate(isoUtc: string): boolean;
     getSpaceWeather(): SpaceWeatherState;
+    /**
+     * The real sky (ARCHITECTURE §15). A click at backing-store pixel (x, y), origin top-left:
+     * the card comes back through onSkyObjectPicked a frame or two later.
+     */
+    pickSkyObject(x: number, y: number): void;
+    clearSkySelection(): void;
+    /** -1 auto (on outside Sol), 0 off, 1 on. */
+    setRealStarField(mode: number): void;
+    getRealStarField(): number;
+    setRealSmallBodies(enabled: boolean): void;
+    getRealSmallBodies(): boolean;
+    /** What is resident and drawn ({"smallBodies":…,"stars":…,"lastPick":…}). */
+    getSkyCatalogJson(): string;
+    getNextNeoFlyby(): NeoFlyby;
     setXrSessionActive(active: boolean): void;
     setXrBaseLayerFramebuffer(framebuffer: number): void;
     /**
@@ -462,6 +477,14 @@ export function createSolarSystemRuntime(instance: SolarSystemModule): SolarSyst
         playSpaceWeatherEvent: (index) => exports.playSpaceWeatherEvent(index) !== 0,
         jumpToSpaceWeatherDate: (isoUtc) => exports.jumpToSpaceWeatherDate(isoUtc) !== 0,
         getSpaceWeather: () => parseSpaceWeatherJson(exports.getSpaceWeatherJson()),
+        pickSkyObject: (x, y) => exports.pickSkyObject(x, y),
+        clearSkySelection: () => exports.clearSkySelection(),
+        setRealStarField: (mode) => exports.setRealStarField(mode),
+        getRealStarField: () => exports.getRealStarField(),
+        setRealSmallBodies: (enabled) => exports.setRealSmallBodies(enabled ? 1 : 0),
+        getRealSmallBodies: () => exports.getRealSmallBodies() !== 0,
+        getSkyCatalogJson: () => exports.getSkyCatalogJson(),
+        getNextNeoFlyby: () => parseNeoFlybyJson(exports.getNextNeoFlybyJson()),
         setXrSessionActive: (active) => exports.setXrSessionActive(active ? 1 : 0),
         setXrBaseLayerFramebuffer: exports.setXrBaseLayerFramebuffer,
         registerXrFramebuffer: (framebuffer) => {

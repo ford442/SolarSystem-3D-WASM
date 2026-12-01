@@ -36,6 +36,9 @@ struct System {
     std::wstring nameEn;
     std::wstring nameRu;
     double distancePc = 0.0;
+    // J2000 RA/Dec of the host star (degrees); the real star field is seen from there (§15).
+    double raDeg = 0.0;
+    double decDeg = 0.0;
     std::string spectralType;
     double habitableZoneInnerAu = 0.0;
     double habitableZoneOuterAu = 0.0;

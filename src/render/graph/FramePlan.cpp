@@ -123,6 +123,10 @@ Resources Build(Graph& graph, const Features& f, PassSink& sink, FrameProfile::P
         }
         drawsScene(d.AddView("skybox", Stage::Background, view,
                              [](PassSink& sink, rhi::CommandList& cmd, int v) { sink.SkyBoxPass(cmd, v); }));
+        if (f.starField) {
+            drawsScene(d.AddView("star-field", Stage::Background, view,
+                                 [](PassSink& sink, rhi::CommandList& cmd, int v) { sink.StarField(cmd, v); }));
+        }
         if (f.orbitPaths) {
             drawsScene(d.AddView("orbit-paths", Stage::Background, view,
                                  [](PassSink& sink, rhi::CommandList& cmd, int v) { sink.OrbitPaths(cmd, v); }));
@@ -183,6 +187,10 @@ Resources Build(Graph& graph, const Features& f, PassSink& sink, FrameProfile::P
         if (f.asteroids) {
             drawsScene(d.AddView("asteroids", Stage::Foreground, view,
                                  [](PassSink& sink, rhi::CommandList& cmd, int v) { sink.Asteroids(cmd, v); }));
+        }
+        if (f.smallBodies) {
+            drawsScene(d.AddView("small-bodies", Stage::Foreground, view,
+                                 [](PassSink& sink, rhi::CommandList& cmd, int v) { sink.SmallBodies(cmd, v); }));
         }
         if (f.solarWind) {
             PassBuilder pass = d.AddView("solar-wind", Stage::Foreground, view,
@@ -283,6 +291,16 @@ Resources Build(Graph& graph, const Features& f, PassSink& sink, FrameProfile::P
         color = d.Add("screen-fade", "screen-fade", Stage::Hud, [s](rhi::CommandList& cmd) {
                      s->ScreenFade(cmd);
                  }).Write(color);
+    }
+    if (f.skyPick && f.views == 1 && !f.xr) {
+        // Its own target, read back asynchronously: nothing in the frame reads what it draws.
+        rhi::TextureDesc pickDesc;
+        pickDesc.width = pickDesc.height = 15;
+        pickDesc.format = rhi::TextureFormat::R32Ui;
+        r.pickTarget = graph.Import("PickTarget", pickDesc);
+        PassBuilder pass = d.Add("sky-pick", "sky-pick", Stage::Hud, [s](rhi::CommandList& cmd) { s->SkyPick(cmd); });
+        pass.Overwrite(r.pickTarget);
+        pass.SideEffect();
     }
     if (f.uploads) {
         d.Add("uploads", "uploads", Stage::Uploads, [s](rhi::CommandList& cmd) { s->Uploads(cmd); }).SideEffect();

@@ -136,6 +136,48 @@ struct FlightFrame {
     glm::vec3 color{0.35f, 0.95f, 0.75f};
 };
 
+/**
+ * The real small bodies this frame (SmallBodyController, docs/ARCHITECTURE.md §15): which
+ * resident chunk buffers to draw, which epoch block of each and how far the date is past it.
+ * smallBodies.vs solves every orbit from that; nothing per object happens on the CPU.
+ */
+struct SmallBodyFrame {
+    struct Draw {
+        std::uint32_t key = 0;   // the chunk's buffer in SkyCatalogRenderer (its index in index.json)
+        std::uint32_t first = 0; // block × count: glDrawArrays' first
+        std::uint32_t count = 0; // the drawn prefix (parts are sorted by H)
+        float dtDays = 0.0f;     // this frame's date − the block's epoch
+        glm::vec3 color{0.75f, 0.72f, 0.68f};
+        std::uint32_t idBase = 0; // SkyPick::BaseId of the chunk
+        int selected = -1;        // the picked object's row, -1 none
+    };
+    std::vector<Draw> draws;
+    glm::vec3 observerAu{0.0f};   // the eye, heliocentric ecliptic AU
+    std::vector<glm::vec2> knots; // OrbitLayout::AuToSceneKnots (AU, scene), at most 16
+    float limitMag = 20.0f;
+    float fluxScale = 1.0f; // opacity of a limitMag object (smaller with more objects drawn)
+    float minAlpha = 0.0f;
+    float keep = 1.0f; // fraction of floor-level objects drawn (the 8-bit target cannot sum smaller floors)
+};
+
+/**
+ * The real star field this frame (StarFieldController, §15): resident tiles in view, where the
+ * sky is seen from (another star system re-projects every star with a parallax) and how deep.
+ */
+struct StarFieldFrame {
+    struct Draw {
+        std::uint32_t key = 0; // the tile's buffer in SkyCatalogRenderer
+        std::uint32_t count = 0;
+        std::uint32_t idBase = 0;
+        int selected = -1;
+    };
+    std::vector<Draw> explore; // Explore: drawn behind the scene (base layer included)
+    std::vector<Draw> observe; // Observe: the layers deeper than the Bright Star Catalogue
+    glm::dvec3 viewerPc{0.0};  // equatorial parsecs from the Sun; 0 in Sol
+    float exploreLimitMag = 6.0f;
+    float skyboxDim = 1.0f; // the cubemap's brightness while the field is drawn over it
+};
+
 /** The scene as this frame's passes see it. Placement already happened in UpdateScene. */
 struct SceneSnapshot {
     // Non-const for the Sun's occlusion query, which a pass reads back. Nothing moves.
@@ -165,6 +207,9 @@ struct SceneSnapshot {
     const SkyEvents::SkyEvent* nextSkyEvent = nullptr;
     // Null outside Sol (the magnetospheres are Sol's) and before the first update.
     const SpaceWeatherFrame* spaceWeather = nullptr;
+    // The real small bodies and star field (§15); null when there is nothing to draw.
+    const SmallBodyFrame* smallBodies = nullptr;
+    const StarFieldFrame* starField = nullptr;
 
     // Bodies flagged render.terrain that the camera is near (src/render/terrain/). `tiles`
     // is this frame's selection when the body draws as tiles instead of its sphere; null
