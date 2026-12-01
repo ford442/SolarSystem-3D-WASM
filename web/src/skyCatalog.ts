@@ -377,9 +377,19 @@ export function initSkyCatalogUi(options: {
     });
 
     // A click (not a drag) on the canvas picks what is under it, in backing-store pixels.
-    let down: { x: number; y: number; t: number } | null = null;
+    // A click (not a drag) on the canvas picks what is under it, in backing-store pixels. The
+    // first click also takes pointer lock for mouse-look (PlatformWindow.cpp); under the lock
+    // the cursor is hidden and its position frozen, so a click picks at the centre of the view.
+    let down: { x: number; y: number; t: number; locked: boolean } | null = null;
     elements.canvas.addEventListener('pointerdown', (event) => {
-        down = event.isPrimary ? { x: event.clientX, y: event.clientY, t: performance.now() } : null;
+        down = event.isPrimary
+            ? {
+                  x: event.clientX,
+                  y: event.clientY,
+                  t: performance.now(),
+                  locked: document.pointerLockElement === elements.canvas,
+              }
+            : null;
     });
     elements.canvas.addEventListener('pointerup', (event) => {
         const start = down;
@@ -389,6 +399,10 @@ export function initSkyCatalogUi(options: {
         }
         const moved = Math.hypot(event.clientX - start.x, event.clientY - start.y);
         if (moved > CLICK_SLOP_PX || performance.now() - start.t > CLICK_MS) {
+            return;
+        }
+        if (start.locked) {
+            runtime.pickSkyObject(elements.canvas.width / 2, elements.canvas.height / 2);
             return;
         }
         const rect = elements.canvas.getBoundingClientRect();

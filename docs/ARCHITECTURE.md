@@ -2146,7 +2146,7 @@ the layers deeper than the BSC inside `observe-sky` (between its stars and the M
 2° or less adds `ObserveSky::TelescopeGain` (3 + 2.5 log(2° / fov) magnitudes) to the stars'
 limit, so a telescope eyepiece shows them and the naked eye does not.
 
-**Picking.** A click (not a drag) calls `PickSkyObject(x, y)`. The next mono Explore frame
+**Picking.** A click (not a drag) calls `PickSkyObject(x, y)` — at the cursor, or the view's centre once the canvas holds pointer lock for mouse-look. The next mono Explore frame
 declares `sky-pick`: the stars (depth-tested on their G, so the brighter wins) and then, depth
 cleared, the small bodies (on their own log depth) are drawn with `PICK` programs through
 `SkyPick::PickMatrix`, which zooms the 15×15 pixels around the click onto `IdPicker`'s R32UI
