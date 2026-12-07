@@ -4,6 +4,9 @@ on:
   pull_request:
     branches:
       - main
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -11,11 +14,12 @@ permissions:
 
 concurrency:
   group: web-build-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # Only superseded PR pushes are cancelled; every commit on main keeps its own result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   unit-tests:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:
@@ -44,7 +48,7 @@ jobs:
         run: ctest --preset native-tests
 
   build-web:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # Two Wasm links (single-threaded and SolarSystem-mt) and, on a cache miss, two Assimp builds.
     timeout-minutes: 50
     env:
@@ -61,10 +65,15 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
+      # .emsdk-version is the one place the Emscripten version lives (build-web.sh warns when emcc differs).
+      - name: Read the pinned Emscripten version
+        id: emsdk
+        run: echo "version=$(tr -d '[:space:]' < .emsdk-version)" >> "$GITHUB_OUTPUT"
+
       - name: Set up Emscripten
         uses: emscripten-core/setup-emsdk@v16
         with:
-          version: 6.0.0
+          version: ${{ steps.emsdk.outputs.version }}
           actions-cache-folder: emsdk-cache
 
       - name: Restore Assimp WASM build cache
@@ -82,7 +91,7 @@ jobs:
           # restore would hand back an older libassimp.a after any change to
           # setup_web_dependencies.sh (flags included), which is exactly what the hash
           # in the key exists to prevent.
-          key: assimp-wasm-6.0.0-wasmeh-mt-${{ hashFiles('setup_web_dependencies.sh') }}
+          key: assimp-wasm-${{ steps.emsdk.outputs.version }}-wasmeh-mt-${{ hashFiles('setup_web_dependencies.sh') }}
 
       # SOLARSYSTEM_WERROR=ON: -Wall -Wextra warnings fail this build (and only CI's).
       - name: Build WebAssembly
@@ -118,6 +127,16 @@ jobs:
         working-directory: web
         run: npx tsc && npx vite build
 
+      # Fails when a .wasm, the .data package, the glue, index.html or the CSS has grown more than 10 %
+      # past scripts/bundle-size-baseline.json (refresh it with --update when the growth is intended).
+      - name: Check bundle sizes
+        run: |
+          status=0
+          node scripts/check-bundle-size.mjs > "$RUNNER_TEMP/bundle-sizes.txt" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/bundle-sizes.txt"
+          { echo '### Bundle sizes'; echo '```'; cat "$RUNNER_TEMP/bundle-sizes.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
       - name: Run frontend unit tests
         working-directory: web
         run: npm run test:unit
@@ -125,6 +144,11 @@ jobs:
       - name: Run generator script tests
         working-directory: web
         run: npm run test:scripts
+
+      # deploy.py's overwrite rules (stand-in textures never replace real ones, backup before upload).
+      - name: Run deploy script tests
+        working-directory: web
+        run: npm run test:deploy
 
       - name: Install Playwright Chromium
         working-directory: web
@@ -145,7 +169,7 @@ jobs:
           retention-days: 7
 
   build-threejs-companion:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:

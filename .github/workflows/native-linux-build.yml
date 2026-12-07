@@ -4,6 +4,11 @@ on:
   pull_request:
     branches:
       - main
+  # main is checked after every merge too: PRs through #186 merged with failing checks and main
+  # (no branch protection) never showed it.
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -11,11 +16,12 @@ permissions:
 
 concurrency:
   group: native-linux-build-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # Only superseded PR pushes are cancelled; every commit on main keeps its own result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build-native-linux:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     steps:
@@ -73,8 +79,7 @@ jobs:
           # compile_commands.json from the step above.
           # src/gfx/rhi/wgpu is only compiled with SOLARSYSTEM_WEBGPU: the build-webgpu-backend
           # job checks it against that build's compile_commands.json.
-          git diff -U0 HEAD^1 -- 'src/*.cpp' ':!src/3rdparty' ':!src/gfx/rhi/wgpu' \
-            | clang-tidy-diff -p1 -path build -quiet
+          scripts/run-clang-tidy-diff.sh build HEAD^1 'src/*.cpp' ':!src/3rdparty' ':!src/gfx/rhi/wgpu'
 
       - name: Build and run unit tests (CMake preset native-tests)
         run: |
@@ -140,7 +145,7 @@ jobs:
   # is the slow part), then the native-wgpu preset and its tests on Mesa's lavapipe (Vulkan) with
   # llvmpipe GL under Xvfb for the GL-vs-WebGPU parity cases.
   build-webgpu-backend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
 
     steps:
@@ -176,8 +181,7 @@ jobs:
       - name: clang-tidy on the WebGPU backend (lines changed by this PR)
         if: github.event_name == 'pull_request'
         run: |
-          git diff -U0 HEAD^1 -- 'src/gfx/rhi/wgpu/*.cpp' \
-            | clang-tidy-diff -p1 -path build-wgpu -quiet
+          scripts/run-clang-tidy-diff.sh build-wgpu HEAD^1 'src/gfx/rhi/wgpu/*.cpp'
 
       - name: Unit tests and the WGSL toolchain over every shader
         run: |

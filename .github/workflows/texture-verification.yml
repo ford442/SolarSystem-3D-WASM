@@ -4,17 +4,21 @@ on:
   pull_request:
     branches:
       - main
+  push:
+    branches:
+      - main
 
 permissions:
   contents: read
 
 concurrency:
   group: texture-verification-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # Only superseded PR pushes are cancelled; every commit on main keeps its own result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verify-textures:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       BUILD_JOBS: 2
@@ -30,10 +34,15 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
+      # .emsdk-version is the one place the Emscripten version lives (build-web.sh warns when emcc differs).
+      - name: Read the pinned Emscripten version
+        id: emsdk
+        run: echo "version=$(tr -d '[:space:]' < .emsdk-version)" >> "$GITHUB_OUTPUT"
+
       - name: Set up Emscripten
         uses: emscripten-core/setup-emsdk@v16
         with:
-          version: 6.0.0
+          version: ${{ steps.emsdk.outputs.version }}
           actions-cache-folder: emsdk-cache
 
       - name: Install frontend dependencies and Chrome

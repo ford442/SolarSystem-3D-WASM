@@ -24,6 +24,7 @@ dist-ssr
 *.sw?
 
 # Emscripten Build Artifacts
+.wasm-toolchain.json
 src/SolarSystem.js
 public/SolarSystem.wasm
 public/SolarSystem.data

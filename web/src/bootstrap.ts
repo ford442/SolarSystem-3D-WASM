@@ -24,6 +24,10 @@ import { computeGpuSizing } from './gpuContext';
 import { installContextLossHandling, parseLoseContextSeconds, startContextLossCycle } from './contextLoss';
 import { chooseGpuBackend, chooseWasmVariant, locateWasmFile, wasmGlue, type GpuBackend } from './wasmVariant';
 import { requestWebGpuDevice } from './webgpuContext';
+import { formatBuildLine, readBuildInfo } from './buildInfo';
+
+// First console line of every load: which commit is this page? It matches <base>version.json.
+console.info(formatBuildLine(readBuildInfo(import.meta.env)));
 
 const canvas = queryRequired('canvas', HTMLCanvasElement);
 const loadingContainer = queryRequired('loading-container');

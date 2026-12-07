@@ -26,6 +26,11 @@ npm run build        # build-web.sh (WASM) + tsc + vite build; prebuild regenera
 
 The Vite dev server hot-reloads TypeScript changes. For C++ changes, rebuild the WASM module separately.
 
+`VITE_BASE=/other-path/` serves/builds the app under another base (default `/solar-system/`; staging uses `/solar-system-staging/`).
+Every build emits `<base>version.json` (full commit, `dirty`, build time, toolchain) and logs `[Build] <sha> …` first thing in the
+console. Releasing, deploying to staging and checking a deployment: [docs/RELEASE.md](docs/RELEASE.md). The Emscripten version is pinned
+in `.emsdk-version` (CI reads it). `scripts/check-bundle-size.mjs` is the CI gate on artifact growth (>10 % over `scripts/bundle-size-baseline.json`).
+
 ### Web Build (Emscripten)
 
 ```bash
@@ -57,8 +62,10 @@ The CMakeLists.txt has separate configurations for EMSCRIPTEN vs native builds, 
 ```bash
 # Native GoogleTest suite (tests/); also builds the LUT baker for the AtmosphereLutsFresh ctest
 cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLARSYSTEM_BUILD_TESTS=ON -B build-test
-cmake --build build-test --target SolarSystemTests atmosphere_lut_baker
-ctest --test-dir build-test --output-on-failure
+cmake --build build-test --target SolarSystemTests SolarSystemGlTests atmosphere_lut_baker
+ctest --test-dir build-test --output-on-failure   # all three targets: without SolarSystemGlTests, ctest reports it as _NOT_BUILT
+# or in one step (what CI runs; it skips the `gl.` tests, which need a GL 4.6 context):
+cmake --workflow --preset native-tests
 
 # Web: Playwright smoke (web/e2e/) against `npm run preview`; see docs/plans/TESTING_GUIDE.md
 cd web && SMOKE_TEST_URL=http://127.0.0.1:4173/solar-system/ npm run test:smoke

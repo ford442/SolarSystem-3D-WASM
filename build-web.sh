@@ -9,7 +9,9 @@ echo "================================================"
 # 1. Resolve Project Root
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
 PROJECT_ROOT="$SCRIPT_DIR"
-BUILD_JOBS="${BUILD_JOBS:-$(nproc 2>/dev/null || echo 4)}"
+# Exported: setup_web_dependencies.sh (the Assimp build) reads it, and used to fall back to its own
+# default of 55 jobs whenever this script was started without BUILD_JOBS in the environment.
+export BUILD_JOBS="${BUILD_JOBS:-$(nproc 2>/dev/null || echo 4)}"
 echo "Project Root: $PROJECT_ROOT"
 
 # Keep staged-loading / explorer / companion JSON in sync with the planet catalog.
@@ -68,6 +70,20 @@ if [ "$SKIP_EMSDK" = false ]; then
     fi
 else
     echo "Skipping emsdk environment setup (as requested)."
+fi
+
+# .emsdk-version is the one pinned Emscripten (CI, the Assimp cache key and the README read it). A
+# different emcc is not an error, since newer 6.0.x builds were checked by hand, but the Assimp
+# libraries and the WebGPU port's Dawn tag are tied to the pin, so say so.
+EMCC_VERSION=""
+if command -v emcc >/dev/null 2>&1; then
+    EMCC_VERSION="$(emcc --version 2>/dev/null | sed -n '1s/.* \([0-9][0-9.]*[-a-z]*\)\( .*\)\?$/\1/p')"
+fi
+if [ -f "$PROJECT_ROOT/.emsdk-version" ] && [ -n "$EMCC_VERSION" ]; then
+    EMSDK_PINNED="$(tr -d '[:space:]' < "$PROJECT_ROOT/.emsdk-version")"
+    if [ "$EMCC_VERSION" != "$EMSDK_PINNED" ]; then
+        echo "Warning: emcc is $EMCC_VERSION but .emsdk-version pins $EMSDK_PINNED (CI builds with $EMSDK_PINNED)."
+    fi
 fi
 
 # 3. Setup Dependencies
@@ -248,6 +264,11 @@ if [ "$BUILD_WEBGPU" = true ]; then
         echo "Copied SolarSystem-wgpu-mt.{js,wasm} to web/public/"
     fi
 fi
+
+# What built the .wasm, for web/vite.buildInfo.ts to put in version.json (gitignored).
+if [ "${SOLARSYSTEM_WERROR:-OFF}" = "ON" ]; then BUILD_WERROR=true; else BUILD_WERROR=false; fi
+printf '{"emscripten":"%s","buildType":"%s","werror":%s}\n' "${EMCC_VERSION:-unknown}" "$BUILD_TYPE" "$BUILD_WERROR" \
+    > "$PROJECT_ROOT/web/.wasm-toolchain.json"
 
 echo ""
 echo "Artifact sizes ($BUILD_TYPE):"

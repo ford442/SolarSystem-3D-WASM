@@ -13,7 +13,7 @@ This file only records environment-specific facts for automated agents (e.g. Cur
 
 ## Emscripten toolchain
 
-- SDK path: `/content/build_space/emsdk` (v6.0.0, same version CI pins). `build-web.sh` uses `emcc` if already on PATH, else auto-sources that path or `/root/emsdk`.
+- SDK path: `/content/build_space/emsdk` (v6.0.0; `.emsdk-version` is the one place the pin lives, and CI reads it). `build-web.sh` uses `emcc` if already on PATH, else auto-sources that path or `/root/emsdk`.
 - Prebuilt deps persist in the snapshot: `external/glm/`, `external/assimp/build-wasm/lib/libassimp.a`.
 - Rebuild WASM after C++ changes: `./build-web.sh` (copies artifacts to `web/src/` and `web/public/`).
 - Skip emsdk sourcing if `emcc` is already on PATH: `./build-web.sh --no-emsdk`.
@@ -40,8 +40,10 @@ cd web && npm run preview                   # http://localhost:4173/solar-system
 ```bash
 # Native GoogleTest suite (tests/), incl. the AtmosphereLutsFresh check
 cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLARSYSTEM_BUILD_TESTS=ON -B build-test
-cmake --build build-test --target SolarSystemTests atmosphere_lut_baker
-ctest --test-dir build-test --output-on-failure
+cmake --build build-test --target SolarSystemTests SolarSystemGlTests atmosphere_lut_baker
+ctest --test-dir build-test --output-on-failure   # all three targets: without SolarSystemGlTests, ctest reports it as _NOT_BUILT
+# or in one step (what CI runs; it skips the `gl.` tests, which need a GL 4.6 context):
+cmake --workflow --preset native-tests
 
 # Web smoke (Playwright, web/e2e/) against a production preview
 cd web && npx tsc && npx vite build
