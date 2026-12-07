@@ -186,7 +186,9 @@ brew install cmake ninja glew glfw sdl2 sdl2_image sdl2_mixer freetype assimp
 ### For Web (Emscripten)
 To build for the web using WebAssembly:
 
-1. Install the [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html)
+1. Install the [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html) at the version in
+   [`.emsdk-version`](.emsdk-version) (what CI builds with: `./emsdk install $(cat .emsdk-version)`; `build-web.sh`
+   warns when `emcc` differs)
 2. Activate the Emscripten environment: `source /path/to/emsdk/emsdk_env.sh`
 3. Build the project (this is what `build-web.sh` runs, then copies the output into `web/`):
 ```bash
@@ -499,8 +501,10 @@ export SOLAR_DEPLOY_APP_REMOTE=public_html/solar-system
 export SOLAR_DEPLOY_ASSET_REMOTE=public_html/solar-assets/2026.07.0/resource
 
 cd web
-python3 deploy.py app       # uploads dist/ only
-python3 deploy.py assets    # uploads resource/{textures,textures_low,textures_mid,sounds,terrain} + manifest
+python3 -m venv .venv-deploy && .venv-deploy/bin/pip install -r requirements-deploy.txt   # paramiko, once
+python3 deploy.py app --dry-run   # what would happen; needs neither paramiko nor a connection
+python3 deploy.py app       # uploads dist/ (not dist/resource/, see below)
+python3 deploy.py assets    # uploads resource/{models,textures,textures_low,textures_mid,sounds,terrain,...} + manifest
 # Or publish both explicitly:
 python3 deploy.py all
 ```
@@ -508,6 +512,13 @@ python3 deploy.py all
 `SOLAR_DEPLOY_PASSWORD` is supported for CI but a key or an interactive password is preferred.
 Use `--dry-run` to inspect an upload without connecting. SFTP cannot set HTTP response headers;
 configure the headers and cache policy on the web server, bucket, or CDN distribution.
+
+An upload cannot replace a real asset with a stand-in. `build-web.sh` copies 136-192 byte placeholder
+textures into `dist/resource/` so a preview never answers a missing DDS with `index.html`; `deploy.py` therefore
+leaves `resource/` to the `assets` target, lets any placeholder-sized `.dds`/`.ktx2` only *create* a missing remote
+file, refuses a runtime asset that would replace a larger remote one (`--allow-shrink` to override), plans every
+file before uploading any, and copies each remote root to `<root>.bak-<UTC time>` first (`--no-backup` to skip).
+The staging and production roots, `VITE_BASE`, and how to check a deployment are in [docs/RELEASE.md](docs/RELEASE.md).
 
 <h2 id="limitations">Limitations</h2>
 

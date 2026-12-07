@@ -8,4 +8,8 @@ interface ImportMetaEnv {
     readonly VITE_TEXTURE_PACKS?: string;
     /** "1" when this deployment publishes SolarSystem-wgpu.js (build-web.sh --webgpu): `?gpu=webgpu` may load it. */
     readonly VITE_WEBGPU_BUILD?: string;
+    /** The commit this bundle was built from (vite.buildInfo.ts); `<sha>+dirty` when the tree had edits. */
+    readonly VITE_BUILD_SHA?: string;
+    /** ISO 8601 UTC time of that build. */
+    readonly VITE_BUILD_TIME?: string;
 }

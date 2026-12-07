@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
+import { normalizeBase } from './src/buildBase';
+import { buildInfoPlugin, collectVersionJson } from './vite.buildInfo';
 
 // Dev only: serve ../resource/shaders at <base>__dev/shaders/ for the shader hot reload
 // (src/shaderReload.ts). The build preloads shaders into the .data bundle instead.
@@ -43,9 +45,14 @@ const appIsolationHeaders: Record<string, string> = isolationOff
       'Cross-Origin-Resource-Policy': 'same-origin',
     };
 
+// VITE_BASE moves the whole app (docs/RELEASE.md): production is /solar-system/, staging is a sibling
+// such as /solar-system-staging/. The app reads it back through import.meta.env.BASE_URL.
+const base = normalizeBase(process.env.VITE_BASE);
+const webDir = fileURLToPath(new URL('.', import.meta.url));
+
 export default defineConfig({
-  base: '/solar-system/',
-  plugins: [devShaderRoute()],
+  base,
+  plugins: [devShaderRoute(), buildInfoPlugin(collectVersionJson(webDir, base))],
   server: {
     fs: {
       // Allow serving files from one level up to the project root
