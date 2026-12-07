@@ -65,9 +65,10 @@ ls -lh resource/textures/
 git clone https://github.com/emscripten-core/emsdk.git
 cd emsdk
 
-# Install latest
-./emsdk install latest
-./emsdk activate latest
+# Install the version CI pins (.emsdk-version at the repo root; not "latest": the Assimp
+# libraries and the WebGPU port's Dawn tag are tied to it)
+./emsdk install "$(cat ../.emsdk-version)"
+./emsdk activate "$(cat ../.emsdk-version)"
 
 # Source environment
 source ./emsdk_env.sh
@@ -524,9 +525,14 @@ hysteresis boundary), and the progress overlay must still settle.
 
 ```bash
 cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLARSYSTEM_BUILD_TESTS=ON -B build-test
-cmake --build build-test --target SolarSystemTests
+cmake --build build-test --target SolarSystemTests SolarSystemGlTests atmosphere_lut_baker
 ctest --test-dir build-test --output-on-failure
+# or: cmake --workflow --preset native-tests   (configure, build all three targets, run everything but the `gl.` tests)
 ```
+
+Build `SolarSystemGlTests` and `atmosphere_lut_baker` too: `ctest` registers a test for each, and an unbuilt one
+reports `_NOT_BUILT` as a failure. The GL tests need a GL 4.6 context (`xvfb-run -a` with Mesa, see
+`.github/workflows/native-linux-build.yml`) and skip without one.
 
 Coverage today: `OrbitLayout`, `QualitySettings`, `PlanetManifestLoader`, and
 `TextureLoadingQueue` enqueue/dedup/cancel logic.

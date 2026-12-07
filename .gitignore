@@ -51,4 +51,5 @@ resource/shaders-wgsl/
 resource/smallbodies/
 resource/stars/
 build-data/
-scripts/__pycache__/
+__pycache__/
+*.pyc

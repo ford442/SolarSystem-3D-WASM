@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BUILD_JOBS="${BUILD_JOBS:-55}"
+BUILD_JOBS="${BUILD_JOBS:-$(nproc 2>/dev/null || echo 4)}"
 
 # --- NEW: Source Emscripten SDK Environment ---
 # Ensure emcmake is available

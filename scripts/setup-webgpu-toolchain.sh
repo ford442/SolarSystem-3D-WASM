@@ -28,7 +28,10 @@ if [ -z "$DAWN_TAG" ] && command -v emcc >/dev/null 2>&1; then
     fi
 fi
 DAWN_TAG="${DAWN_TAG:-v20260423.175430}" # emsdk 6.0.0's
-echo "Dawn $DAWN_TAG -> $PREFIX"
+# The vYYYYMMDD.HHMMSS release tags emdawnwebgpu pins are published on the GitHub mirror only;
+# dawn.googlesource.com has chromium/NNNN branches and no such tags ("Remote branch ... not found").
+DAWN_REPO="${DAWN_REPO:-https://github.com/google/dawn}"
+echo "Dawn $DAWN_TAG ($DAWN_REPO) -> $PREFIX"
 
 CC_BIN="${CC:-$(command -v clang || command -v cc)}"
 CXX_BIN="${CXX:-$(command -v clang++ || command -v c++)}"
@@ -36,7 +39,7 @@ CXX_BIN="${CXX:-$(command -v clang++ || command -v c++)}"
 if [ ! -f "$PREFIX/lib/cmake/Dawn/DawnConfig.cmake" ] || [ ! -x "$PREFIX/bin/tint" ]; then
     SRC="$PREFIX/src/dawn"
     if [ ! -d "$SRC/.git" ]; then
-        git clone --depth 1 --branch "$DAWN_TAG" https://dawn.googlesource.com/dawn "$SRC"
+        git clone --depth 1 --branch "$DAWN_TAG" "$DAWN_REPO" "$SRC"
     fi
     (cd "$SRC" && python3 tools/fetch_dawn_dependencies.py -s)
     # Vulkan (SwiftShader / lavapipe in CI) and the null backend; no GL, no window system:

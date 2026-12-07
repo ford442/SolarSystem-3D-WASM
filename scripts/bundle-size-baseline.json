@@ -1,0 +1,17 @@
+{
+  "tolerance": 0.1,
+  "note": "Raw bytes of a Release web build. Refresh with `node scripts/check-bundle-size.mjs --update` after a build whose growth is intended, and say why in the commit.",
+  "emscripten": "6.0.0",
+  "recorded": "2026-12-07",
+  "source": "WASM entries: the 'Artifact sizes (Release)' lines of Web build run 46543021543 (emsdk 6.0.0, SOLARSYSTEM_WERROR=ON, tree of main 13315b4). index.html and CSS: vite build of that tree. App JS is null until a CI build reports it: it embeds the Emscripten glue, which cannot be built outside CI here.",
+  "files": {
+    "SolarSystem.wasm": 3319650,
+    "SolarSystem-mt.wasm": 3344173,
+    "SolarSystem.data": 2240344,
+    "SolarSystem.js (glue)": 96147,
+    "SolarSystem-mt.js (glue)": 104123,
+    "index.html": 31930,
+    "app JS (dist/assets/*.js)": null,
+    "app CSS (dist/assets/*.css)": 20593
+  }
+}

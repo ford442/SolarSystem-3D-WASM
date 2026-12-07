@@ -14,6 +14,10 @@ export default defineConfig(
             'test-results/**',
             'playwright-report/**',
             'src/generated/**',
+            // Emscripten glue written into src/ by build-web.sh (gitignored). It is plain JS with no
+            // tsconfig program, so the type-aware rules throw on it once a WASM build has run.
+            'src/SolarSystem.js',
+            'src/SolarSystem-mt.js',
             'src/wasmBridge.exports.ts',
             'src/SolarSystem.d.ts',
         ],
