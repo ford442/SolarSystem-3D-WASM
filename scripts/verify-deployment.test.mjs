@@ -193,4 +193,5 @@ test('page: another file behind the app URL, a wrong charset, or another build a
   serveEverything();
   writeFileSync(join(dir, 'index.html'), '<!doctype html>a newer build');
   assert.match((await run({ dist: dir })).failures.join('\n'), /\(page\): the page is not/);
+  assert.match((await run({ dist: join(dir, 'nowhere') })).failures.join('\n'), /index\.html does not exist/);
 });

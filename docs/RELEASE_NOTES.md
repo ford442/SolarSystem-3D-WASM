@@ -22,19 +22,24 @@ deploy of 2026-06-29. Re-check "Known issues" and "Supported browsers" against t
 
 - A threaded build runs on cross-origin isolated pages.
 - GPU texture format chosen at run time, with a CPU fallback.
-- Recovers from a lost graphics context; failures after start-up show a panel with a reload link.
+- Rebuilds the scene when the browser restores a lost graphics context; failures after start-up show a panel with a
+  reload link.
 - Binaries are served at versioned URLs, so a new page cannot load an old `.wasm`.
 - A credits and licences dialog; the on-screen font is now Liberation Sans.
 
 ## Supported browsers
 
-Requires WebGL 2 and WebAssembly with native exception handling. Automated tests run in Chromium only, with software
+Requires WebGL 2 and WebAssembly with SIMD and native exception handling. Automated tests run in Chromium only, with software
 rendering. **Firefox, Safari, phones and hardware GPUs have not been tested** for this release.
 
 ## Known issues
 
-- Textures wider than 8192 px (4096 px on phones) without a mip chain are not uploaded; the body keeps its lower
-  resolution. The textures on the June site are of this kind and need replacing.
+- The largest texture uploaded is 8192 px (4096 px on phones), or the GPU's own limit if that is smaller. A larger
+  map starts at its first mip level that fits; with no such level it is not uploaded and the body keeps its lower
+  resolution. The large textures on the June site have one level only and need replacing.
+- A lost graphics context that the browser never restores leaves the picture frozen, with no reload panel.
+- Losing the context while textures are still loading can leave bodies with placeholder textures (seen once, in an
+  automated run of the threaded build).
 - 99 of the 207 required assets in the manifest were not served by the June site ([RELEASE.md](RELEASE.md), "Known gaps").
 - The sources and licences of the planet textures and the skybox are not recorded, and the music licence is
   unconfirmed ([CREDITS.md](CREDITS.md)).

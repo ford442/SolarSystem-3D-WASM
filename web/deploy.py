@@ -404,7 +404,9 @@ def verify_tree(client: paramiko.SSHClient, tree: str, manifest: str) -> None:
     quoted_tree, quoted_manifest = shlex.quote(tree), shlex.quote(manifest)
     run_remote(
         client,
-        f"(cd {quoted_tree} && sha256sum --quiet -c -) < {quoted_manifest} && "
+        # `sha256sum -c` rejects an empty list, which is what an empty tree has.
+        f"test -d {quoted_tree} && test -f {quoted_manifest} && "
+        f"{{ test ! -s {quoted_manifest} || (cd {quoted_tree} && sha256sum --quiet -c -) < {quoted_manifest}; }} && "
         f'test "$(find {quoted_tree} -type f | wc -l)" -eq "$(wc -l < {quoted_manifest})"',
         f"{tree} does not match {manifest}",
     )

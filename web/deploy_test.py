@@ -291,6 +291,17 @@ class DeployTests(ServerCase):
         self.assertEqual((self.live / "index.html").read_bytes(), b"<html>new")
         self.assertEqual(self.siblings("."), [])
 
+    def test_an_empty_root_can_be_deployed_to(self) -> None:
+        shutil.rmtree(self.live)
+        self.live.mkdir()  # made by hand on the server, as staging has to be
+        self.assertEqual(self.deploy_all(), 0)
+        self.assertEqual((self.live / "index.html").read_bytes(), b"<html>new")
+        [backup] = self.trees(".bak-")
+        self.assertEqual(self.call("verify", "--tree", str(backup)), 0)
+        write(backup, "stray.txt", b"?")
+        with self.assertRaisesRegex(RuntimeError, "does not match"):
+            self.call("verify", "--tree", str(backup))
+
     def test_separate_roots_switch_assets_before_the_app(self) -> None:
         assets_root = self.web / "assets-host"
         write(assets_root, "keep.txt", b"k")

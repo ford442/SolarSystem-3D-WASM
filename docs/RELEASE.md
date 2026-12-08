@@ -275,8 +275,15 @@ node ../scripts/verify-deployment.mjs https://test.1ink.us/solar-system-staging/
 
 1. **Before deploying**, open the current production site in the browser that will do the warm-cache check and leave
    its profile alone. This cannot be done afterwards.
-2. Build the release commit from a clean clone (`npm ci && npm run build`, default base), then
-   `python3 deploy.py all --asset-source <assets> --dry-run`, read the plan, and run it without `--dry-run`.
+2. Build the release commit from a clean clone (`npm ci && npm run build`, default base). Point the deploy at
+   production, replacing whatever the staging steps exported:
+
+   ```bash
+   export SOLAR_DEPLOY_APP_REMOTE=<webroot>/solar-system
+   export SOLAR_DEPLOY_ASSET_REMOTE=<webroot>/solar-system/resource
+   python3 deploy.py all --asset-source <assets> --dry-run     # every destination must be under solar-system/
+   python3 deploy.py all --asset-source <assets>
+   ```
 3. `node ../scripts/verify-deployment.mjs https://test.1ink.us/solar-system/ --dist dist`
 4. `SMOKE_LIVE_URL=https://test.1ink.us/solar-system/ SMOKE_EXPECT_SHA=<sha> npm run test:smoke:live`
 5. Reload in the warm browser: console and network clean, `[Build]` line shows the new SHA. Check one desktop and one

@@ -156,7 +156,9 @@ export async function checkPage(base, dist = null) {
       problems.push(`the app URL does not serve index.html (${page.body.length} B against ${file.body.length} B): check DirectoryIndex`);
     }
     const built = dist === null ? null : join(dist, 'index.html');
-    if (built !== null && existsSync(built) && !page.body.equals(readFileSync(built))) {
+    if (built !== null && !existsSync(built)) {
+      problems.push(`${built} does not exist, so the page cannot be compared with the build`);
+    } else if (built !== null && !page.body.equals(readFileSync(built))) {
       problems.push(`the page is not ${built}`);
     }
   }
