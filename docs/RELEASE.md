@@ -121,8 +121,8 @@ python3 deploy.py all --asset-source <dir holding the real assets>
 node ../scripts/verify-deployment.mjs https://test.1ink.us/solar-system-staging/ --dist dist
 ```
 
-`deploy.py` plans every file before it uploads any, copies each remote root to `<root>.bak-<UTC time>` first, and cannot let a
-stand-in overwrite a real asset (README, "Separate deployment"). The dry run lists a placeholder only as `CREATE-ONLY`
+`deploy.py` plans every file before it uploads any, uploads into a copy of the remote root that it then swaps in (the previous
+tree stays as `<root>.bak-<UTC time>`), and cannot let a stand-in overwrite a real asset (README, "Separate deployment"). The dry run lists a placeholder only as `CREATE-ONLY`
 (uploaded only if the remote file does not exist), and `resource/` is left to the `assets` target.
 
 `verify-deployment.mjs` is read-only. It checks that `version.json` carries the expected `sha`, that the core resources the
@@ -202,6 +202,122 @@ and Reload. Cross-origin "Script error." events and the ResizeObserver notice ar
   system and focuses every Sol planet until time is up, sampling every 10 s. It fails on the fatal panel, a page or
   console error, a context loss, or memory whose last quarter is more than 10 % above its peak during the first tour.
   Headless Chromium renders with SwiftShader: use its memory and error results, not its frame times.
+
+## Production release and rollback (step 5, #191)
+
+Do not start until #187–#190 are closed with their State of the App reports. From then on `main` takes release
+fixes only. Release notes: [RELEASE_NOTES.md](RELEASE_NOTES.md).
+
+### How a deploy switches
+
+`deploy.py` never writes into the served directory. For each remote root it checksums the live tree, copies it to
+`<root>.next-<UTC time>`, checks the copy, uploads into the copy, then renames the live tree to
+`<root>.bak-<UTC time>` and the copy to `<root>`. A deploy that fails before the renames leaves the site as it was
+(delete the `.next-` directory and the new `.sha256`). Release with `all`: an `assets` deploy to a `resource/` inside the app
+root leaves `resource.bak-…` inside the served tree, where every later copy carries it; remove it. Because the new tree starts as a copy, files of the old build stay served, so a page
+that is still open keeps working. Between the two renames the URL is briefly absent.
+
+| Command | Does |
+|---|---|
+| `deploy.py all` (or `app`, `assets`) | the staged deploy above |
+| `deploy.py backup --app-remote <root>` | a separate verified copy `<root>.bak-<UTC time>` plus `.sha256`; the live tree is only read |
+| `deploy.py verify --tree <copy>` | the copy matches its `.sha256`: nothing changed, missing or added |
+| `deploy.py switch --live <root> --to <tree>` | serve `<tree>` at `<root>`, keeping what was there as a new `.bak-`. Rolls back and forward |
+
+`--to` is checked first when it has a `.sha256` (`--no-verify` skips that). A tree that `switch` took out of service
+has none. `.bak-` and `.next-` directories sit beside the root, so they are reachable by URL if the root's parent is
+served: remove or deny them after the watch period.
+
+### Before the release
+
+On the server:
+
+- `ls -la <webroot>/solar-system`. On 2026-12-09 the directory URL and `index.html` answered with **different files**
+  (6874 B of UTF-16 against 3436 B of UTF-8), so some other default document is in front. The new `.htaccess` names
+  `index.html` (`DirectoryIndex`), which needs `AllowOverride Indexes`. Note any existing `.htaccess` there: the
+  deploy replaces it, and `switch` brings it back.
+- `find <webroot>/solar-system -type l` must print nothing (`deploy.py` refuses a tree with symbolic links).
+- `du -sh <webroot>/solar-system` and `df -h`: the backup and the staged deploy each need room for a full copy.
+
+Then take the pre-release backup, which nothing later renames or writes to, and prove it can be read back:
+
+```bash
+python3 deploy.py backup --app-remote <webroot>/solar-system        # note the printed path
+python3 deploy.py verify --tree <that path>
+rsync -a <user>@<host>:<that path>{,.sha256} <local backup dir>/    # an off-server copy
+(cd <local backup dir>/solar-system.bak-* && sha256sum --quiet -c ../*.sha256)
+```
+
+Check the real assets before uploading them: `node scripts/check-texture-limits.mjs --dir <asset tree>`. The new build
+does not upload a texture over 8192 px that has no mip chain, so the live site's current maps must be replaced.
+
+### Release candidate
+
+Set the version in `web/package.json` (and the lock file), tag `v1.0.0-rc.1`, build from a clean clone at the tag, and
+deploy and check it on staging as in "Releasing to staging", then run `npm run test:smoke:live` there.
+
+### Rehearsal on staging
+
+Deploy twice, so there is a previous tree, then:
+
+```bash
+time python3 deploy.py switch --live <webroot>/solar-system-staging --to <the .bak- path the deploy printed>
+node ../scripts/verify-deployment.mjs https://test.1ink.us/solar-system-staging/ --expect-sha <previous sha>
+time python3 deploy.py switch --live <webroot>/solar-system-staging --to <the .bak- path the rollback printed>
+node ../scripts/verify-deployment.mjs https://test.1ink.us/solar-system-staging/ --dist dist
+```
+
+| Rehearsal date | Tree size | Rollback (with checksum check) | Roll-forward | Page checked after each |
+|---|---|---|---|---|
+| not yet done | | | | |
+
+### Production
+
+1. **Before deploying**, open the current production site in the browser that will do the warm-cache check and leave
+   its profile alone. This cannot be done afterwards.
+2. Build the release commit from a clean clone (`npm ci && npm run build`, default base), then
+   `python3 deploy.py all --asset-source <assets> --dry-run`, read the plan, and run it without `--dry-run`.
+3. `node ../scripts/verify-deployment.mjs https://test.1ink.us/solar-system/ --dist dist`
+4. `SMOKE_LIVE_URL=https://test.1ink.us/solar-system/ SMOKE_EXPECT_SHA=<sha> npm run test:smoke:live`
+5. Reload in the warm browser: console and network clean, `[Build]` line shows the new SHA. Check one desktop and one
+   phone with a hardware GPU.
+6. Watch for 24 hours (repeat 3 and 4, read the server's error log; the app sends no telemetry).
+7. Tag `v1.0.0` on the SHA in production's `version.json`, not on a later commit, and publish the GitHub release.
+
+### Rollback plan
+
+**Decides:** the repository owner.
+
+**Triggers** (any one, seen on production):
+
+- the page does not start (blank, or the fatal panel) on a supported desktop browser or phone;
+- `verify-deployment.mjs` fails on `version.json`, the page, or a core resource;
+- the live smoke run has a page error, console error or failed request that staging did not have;
+- reproducible crashes, context loss or black bodies reported during the watch.
+
+**Commands:**
+
+```bash
+cd web
+export SOLAR_DEPLOY_HOST=… SOLAR_DEPLOY_USER=… SOLAR_DEPLOY_KEY_FILE=…
+python3 deploy.py switch --live <webroot>/solar-system --to <the .bak- path the production deploy printed>
+curl -sI https://test.1ink.us/solar-system/            # then load the page and read the console
+```
+
+If that tree is lost or fails its check, copy the pre-release backup on the server (`cp -a <backup> <webroot>/restore`)
+and switch to the copy, so that the backup itself stays. With a separate asset root, switch the app first, then the assets.
+The June build has no `version.json`, so `verify-deployment.mjs` cannot name it: check the page by loading it.
+
+**Cache implications:**
+
+- The June site sends `max-age=600` on HTML and `max-age=172800` on its unversioned `.wasm`, `.data` and textures. After
+  the release, a browser may show the old page for up to 10 minutes; its files are still on the server.
+- The new `.htaccess` sends `no-cache` on HTML and `resource/`, so a browser that loaded the new release revalidates and
+  gets the restored files on its next load. Vite's hashed `assets/` and `wasm/<hash>/` stay cached and unused.
+- A rollback to the June tree also restores the June headers.
+
+**Expected duration:** the switch is two renames. Checking the checksums first reads the whole tree; record the time in
+the rehearsal table, and use `--no-verify` if the site is unusable and the tree was just verified.
 
 ## Known gaps (as found on 2026-12-07)
 

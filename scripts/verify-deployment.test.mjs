@@ -80,6 +80,7 @@ const IMMUTABLE = { 'Cache-Control': 'public, max-age=31536000, immutable', 'Con
 function serveEverything() {
   served.clear();
   served.set('/staging/', [200, 'text/html', '<!doctype html>', REVALIDATE]);
+  served.set('/staging/index.html', [200, 'text/html', '<!doctype html>', REVALIDATE]);
   served.set('/staging/version.json', [
     200,
     'application/json',
@@ -174,4 +175,22 @@ test('delivery: the live host’s old headers, a missing release folder and a 30
   serveEverything();
   served.set('/staging/version.json', [200, 'application/json', JSON.stringify({ sha: SHA, dirty: false }), REVALIDATE]);
   assert.match((await run()).failures.join('\n'), /no wasmRelease/);
+});
+
+test('page: another file behind the app URL, a wrong charset, or another build all fail', async () => {
+  serveEverything();
+  writeFileSync(join(dir, 'index.html'), '<!doctype html>');
+  writeFileSync(join(dir, 'version.json'), JSON.stringify({ sha: SHA }));
+  assert.deepEqual((await run({ dist: dir })).failures, []);
+
+  // The live host on 2026-12-09: a UTF-16 default document beside an updated index.html.
+  served.set('/staging/', [200, 'text/html; charset=utf-16', 'the old page', REVALIDATE]);
+  const failures = (await run({ dist: dir })).failures.join('\n');
+  assert.match(failures, /\(page\): the app URL does not serve index\.html/);
+  assert.match(failures, /\(page\): the page is not .*index\.html/);
+  assert.match(failures, /\(page\): the page is declared as utf-16/);
+
+  serveEverything();
+  writeFileSync(join(dir, 'index.html'), '<!doctype html>a newer build');
+  assert.match((await run({ dist: dir })).failures.join('\n'), /\(page\): the page is not/);
 });

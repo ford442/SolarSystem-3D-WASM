@@ -516,8 +516,14 @@ configure the headers and cache policy on the web server, bucket, or CDN distrib
 An upload cannot replace a real asset with a stand-in. `build-web.sh` copies 136-192 byte placeholder
 textures into `dist/resource/` so a preview never answers a missing DDS with `index.html`; `deploy.py` therefore
 leaves `resource/` to the `assets` target, lets any placeholder-sized `.dds`/`.ktx2` only *create* a missing remote
-file, refuses a runtime asset that would replace a larger remote one (`--allow-shrink` to override), plans every
-file before uploading any, and copies each remote root to `<root>.bak-<UTC time>` first (`--no-backup` to skip).
+file, refuses a runtime asset that would replace a larger remote one (`--allow-shrink` to override), and plans every
+file before uploading any.
+
+A deploy does not write into the served directory. It copies each remote root to `<root>.next-<UTC time>`, uploads
+there, and swaps it in with two renames, keeping the previous tree as `<root>.bak-<UTC time>` with a `.sha256` list
+beside it. `deploy.py switch --live <root> --to <tree>` rolls back or forward, `backup` and `verify` make and check a
+copy (`--no-backup` uploads straight into the live tree instead). This needs a shell on the server, room there for
+another copy of the tree, and no symbolic links inside it. Procedure: [docs/RELEASE.md](docs/RELEASE.md).
 The staging and production roots, `VITE_BASE`, and how to check a deployment are in [docs/RELEASE.md](docs/RELEASE.md).
 
 <h2 id="limitations">Limitations</h2>

@@ -2,12 +2,15 @@
 
 The rules (docs/RELEASE.md): a stand-in texture never replaces an existing remote file, the app target
 leaves resource/ to the assets target, a runtime asset never replaces a larger remote file, nothing is
-uploaded when any file is refused, and the remote root is copied before the first upload.
+uploaded when any file is refused, and a deploy uploads into a checksummed copy of the live tree before swapping
+it in, so the previous tree can be switched back. The server is a temporary directory and its shell is `sh` here.
 """
 
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -140,16 +143,62 @@ class PlanTreeTests(unittest.TestCase):
         self.assertNotIn(deploy.UPLOAD, [actions[k] for k in actions if k.endswith(".dds")])
 
 
-class MainTests(unittest.TestCase):
-    """main() with a fake connection: order of operations and exit codes."""
+class LocalSftp:
+    """The SFTP calls deploy.py makes, on this machine's file system."""
+
+    def __init__(self) -> None:
+        self.put_calls: list[str] = []
+        self.fail_on: str | None = None
+
+    def stat(self, path: str):
+        return os.stat(path)
+
+    def mkdir(self, path: str) -> None:
+        os.mkdir(path)
+
+    def put(self, local: str, remote: str) -> None:
+        if self.fail_on and remote.endswith(self.fail_on):
+            raise OSError("connection lost")
+        self.put_calls.append(remote)
+        shutil.copyfile(local, remote)
+
+    def close(self) -> None:
+        pass
+
+
+class LocalClient:
+    """exec_command() in a real POSIX shell, so cp, mv, find and sha256sum are the ones being tested."""
+
+    def __init__(self, sftp: LocalSftp) -> None:
+        self.sftp = sftp
+
+    def open_sftp(self) -> LocalSftp:
+        return self.sftp
+
+    def exec_command(self, command: str):
+        done = subprocess.run(["sh", "-c", command], capture_output=True, check=False)
+        channel = mock.Mock(recv_exit_status=lambda: done.returncode)
+        return mock.Mock(), mock.Mock(channel=channel, read=lambda: done.stdout), mock.Mock(read=lambda: done.stderr)
+
+    def close(self) -> None:
+        pass
+
+
+def snapshot(root: Path) -> dict[str, bytes]:
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+class ServerCase(unittest.TestCase):
+    """A local build, a local asset source and a "server" with a live tree on it."""
 
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         root = Path(self.tmp.name)
         self.dist = root / "dist"
-        write(self.dist, "index.html", b"<html>")
-        write(self.dist, "assets/app.js", b"x" * 100)
+        write(self.dist, "index.html", b"<html>new")
+        write(self.dist, ".htaccess", b"DirectoryIndex index.html\n")
+        write(self.dist, "assets/app-new.js", b"x" * 100)
         write(self.dist, "resource/textures/Main_SkyBox/NegativeX.dds", PLACEHOLDER)
         self.assets = root / "resource"
         write(self.assets, "textures/Earth_Diffuse.dds", REAL)
@@ -158,26 +207,28 @@ class MainTests(unittest.TestCase):
             (self.assets / required).mkdir()
         self.manifest = root / "asset-manifest.json"
         self.manifest.write_text(json.dumps({"files": [{"path": "textures/Earth_Diffuse.dds"}]}))
+        self.web = root / "web root"  # a space: every remote path must be quoted
+        self.web.mkdir()
+        self.live = self.web / "solar-system"
+        write(self.live, "index.html", b"<html>old")
+        write(self.live, "SolarSystem.wasm", b"old wasm")
+        write(self.live, "resource/textures/Earth_Diffuse.dds", b"o" * 10)
+        self.sftp = LocalSftp()
 
-    def run_main(self, sftp: FakeSftp, *extra: str):
-        events: list[str] = []
-        client = mock.MagicMock()
-        client.exec_command.side_effect = lambda command: events.append(f"exec: {command}") or (
-            mock.Mock(),
-            mock.Mock(channel=mock.Mock(recv_exit_status=lambda: 0)),
-            mock.Mock(read=lambda: b""),
-        )
-        original_put = sftp.put
-        sftp.put = lambda local, remote: (events.append(f"put: {remote}"), original_put(local, remote))[1]  # type: ignore[method-assign]
-        argv = [
-            "deploy.py",
+    def siblings(self, suffix: str) -> list[Path]:
+        return sorted(p for p in self.web.iterdir() if p.name.startswith(f"solar-system{suffix}"))
+
+    def trees(self, suffix: str) -> list[Path]:
+        return [p for p in self.siblings(suffix) if p.is_dir()]
+
+    def call(self, *argv: str) -> int:
+        with mock.patch.object(sys, "argv", ["deploy.py", *argv, "--host", "h", "--user", "u", "--key-file", "k"]):
+            with mock.patch.object(deploy, "connect", return_value=LocalClient(self.sftp)):
+                return deploy.main()
+
+    def deploy_all(self, *extra: str) -> int:
+        return self.call(
             "all",
-            "--host",
-            "h",
-            "--user",
-            "u",
-            "--key-file",
-            "k",
             "--app-source",
             str(self.dist),
             "--asset-source",
@@ -185,53 +236,130 @@ class MainTests(unittest.TestCase):
             "--manifest",
             str(self.manifest),
             "--app-remote",
-            "/srv/staging",
+            str(self.live) + "/",
             "--asset-remote",
-            "/srv/staging/resource",
+            str(self.live / "resource"),
             *extra,
-        ]
-        client.open_sftp.return_value = sftp
-        with mock.patch.object(sys, "argv", argv), mock.patch.object(deploy, "connect", return_value=client):
-            code = deploy.main()
-        return code, events
-
-    def test_a_refusal_uploads_nothing_and_exits_nonzero(self) -> None:
-        sftp = FakeSftp({"/srv/staging/resource/textures/Earth_Diffuse.dds": 40_000_000})
-        code, events = self.run_main(sftp)
-        self.assertEqual(code, 1)
-        self.assertEqual(sftp.put_calls, [])
-        self.assertEqual([e for e in events if e.startswith("exec")], [])  # not even a backup: nothing will change
-
-    def test_the_remote_is_copied_before_the_first_upload(self) -> None:
-        sftp = FakeSftp({"/srv/staging/index.html": 10})
-        code, events = self.run_main(sftp)
-        self.assertEqual(code, 0)
-        first_put = next(i for i, e in enumerate(events) if e.startswith("put"))
-        backups = [i for i, e in enumerate(events) if e.startswith("exec: cp -a /srv/staging /srv/staging.bak-")]
-        self.assertEqual(len(backups), 1, events)  # /srv/staging/resource is inside /srv/staging: one copy covers both
-        self.assertLess(backups[0], first_put)
-        uploaded = {e.removeprefix("put: ") for e in events if e.startswith("put")}
-        self.assertNotIn("/srv/staging/resource/textures/Main_SkyBox/NegativeX.dds", uploaded)
-        self.assertIn("/srv/staging/resource/textures/Earth_Diffuse.dds", uploaded)
-        self.assertIn("/srv/staging/resource/models/sphere.obj", uploaded)  # the core models ride with the assets
-        self.assertIn("/srv/staging/index.html", uploaded)
-
-    def test_a_failed_backup_aborts_before_any_upload(self) -> None:
-        sftp = FakeSftp({"/srv/staging/index.html": 10})
-        client = mock.MagicMock()
-        client.exec_command.return_value = (
-            mock.Mock(),
-            mock.Mock(channel=mock.Mock(recv_exit_status=lambda: 1)),
-            mock.Mock(read=lambda: b"No space left on device"),
         )
-        with self.assertRaisesRegex(RuntimeError, "nothing was uploaded"):
-            deploy.backup_roots(client, sftp, ["/srv/staging"])
-        self.assertEqual(sftp.put_calls, [])
 
-    def test_a_root_that_does_not_exist_yet_is_not_copied(self) -> None:
-        client = mock.MagicMock()
-        deploy.backup_roots(client, FakeSftp(), ["/srv/new-staging"])
-        client.exec_command.assert_not_called()
+
+class DeployTests(ServerCase):
+    def test_a_deploy_uploads_beside_the_live_tree_and_keeps_the_old_one_intact(self) -> None:
+        before = snapshot(self.live)
+        self.assertEqual(self.deploy_all(), 0)
+
+        self.assertTrue(all(".next-" in path for path in self.sftp.put_calls), self.sftp.put_calls)
+        after = snapshot(self.live)
+        self.assertEqual(after["index.html"], b"<html>new")
+        self.assertEqual(after[".htaccess"], b"DirectoryIndex index.html\n")
+        self.assertEqual(after["SolarSystem.wasm"], b"old wasm")  # a page still open on the old build keeps working
+        self.assertEqual(after["resource/textures/Earth_Diffuse.dds"], REAL)
+        self.assertIn("resource/models/sphere.obj", after)
+        self.assertNotIn("resource/textures/Main_SkyBox/NegativeX.dds", after)
+
+        [backup] = self.trees(".bak-")  # resource/ is inside the app root: one copy covers both
+        self.assertEqual(snapshot(backup), before)
+        self.assertEqual(self.trees(".next-"), [])
+        self.assertEqual(self.call("verify", "--tree", str(backup)), 0)
+
+    def test_a_refusal_changes_nothing(self) -> None:
+        write(self.live, "resource/textures/Earth_Diffuse.dds", b"R" * 40_000)
+        before = snapshot(self.live)
+        self.assertEqual(self.deploy_all(), 1)
+        self.assertEqual(snapshot(self.live), before)
+        self.assertEqual(self.siblings("."), [])  # not even a copy
+
+    def test_an_upload_that_dies_leaves_the_live_tree_untouched(self) -> None:
+        before = snapshot(self.live)
+        self.sftp.fail_on = "index.html"
+        with self.assertRaisesRegex(OSError, "connection lost"):
+            self.deploy_all()
+        self.assertEqual(snapshot(self.live), before)
+        self.assertEqual(self.trees(".bak-"), [])
+
+    def test_a_tree_with_a_symbolic_link_is_refused(self) -> None:
+        os.symlink(self.assets, self.live / "shared")
+        before = snapshot(self.assets)
+        with self.assertRaisesRegex(RuntimeError, "symbolic link"):
+            self.deploy_all()
+        self.assertEqual(self.sftp.put_calls, [])
+        self.assertEqual(snapshot(self.assets), before)
+
+    def test_the_first_deploy_to_a_new_root_needs_no_backup(self) -> None:
+        shutil.rmtree(self.live)
+        self.assertEqual(self.deploy_all(), 0)
+        self.assertEqual((self.live / "index.html").read_bytes(), b"<html>new")
+        self.assertEqual(self.siblings("."), [])
+
+    def test_separate_roots_switch_assets_before_the_app(self) -> None:
+        assets_root = self.web / "assets-host"
+        write(assets_root, "keep.txt", b"k")
+        swapped: list[str] = []
+        real_swap = deploy.swap
+        with mock.patch.object(deploy, "swap", lambda c, root, *rest: swapped.append(root) or real_swap(c, root, *rest)):
+            self.deploy_all("--asset-remote", str(assets_root))  # the later flag wins
+        self.assertEqual(swapped, [str(assets_root), str(self.live)])
+        self.assertEqual((assets_root / "keep.txt").read_bytes(), b"k")
+
+
+class RollbackTests(ServerCase):
+    def test_switch_rolls_back_and_rolls_forward(self) -> None:
+        old = snapshot(self.live)
+        self.assertEqual(self.deploy_all(), 0)
+        new = snapshot(self.live)
+        [backup] = self.trees(".bak-")
+
+        self.assertEqual(self.call("switch", "--live", str(self.live), "--to", str(backup)), 0)
+        self.assertEqual(snapshot(self.live), old)  # including that .htaccess did not exist
+        [rolled_back] = self.trees(".bak-")
+
+        self.assertEqual(self.call("switch", "--live", str(self.live), "--to", str(rolled_back)), 0)
+        self.assertEqual(snapshot(self.live), new)
+
+    def test_a_damaged_backup_is_not_switched_in(self) -> None:
+        self.assertEqual(self.deploy_all(), 0)
+        new = snapshot(self.live)
+        [backup] = self.trees(".bak-")
+        for damage in (
+            lambda: (backup / "SolarSystem.wasm").write_bytes(b"bit rot!"),
+            lambda: (backup / "SolarSystem.wasm").unlink(),
+        ):
+            damage()
+            with self.assertRaisesRegex(RuntimeError, "does not match"):
+                self.call("switch", "--live", str(self.live), "--to", str(backup))
+            self.assertEqual(snapshot(self.live), new)
+
+    def test_verify_catches_an_extra_file(self) -> None:
+        self.assertEqual(self.call("backup", "--app-remote", str(self.live)), 0)
+        [backup] = self.trees(".bak-")
+        write(backup, "stray.txt", b"?")
+        with self.assertRaisesRegex(RuntimeError, "does not match"):
+            self.call("verify", "--tree", str(backup))
+
+    def test_backup_copies_without_touching_the_live_tree(self) -> None:
+        before = snapshot(self.live)
+        self.assertEqual(self.call("backup", "--app-remote", str(self.live)), 0)
+        [backup] = self.trees(".bak-")
+        self.assertEqual(snapshot(backup), before)
+        self.assertEqual(snapshot(self.live), before)
+        self.assertTrue(Path(f"{backup}.sha256").is_file())
+
+    def test_switch_to_a_missing_tree_changes_nothing(self) -> None:
+        before = snapshot(self.live)
+        with self.assertRaises(FileNotFoundError):
+            self.call("switch", "--live", str(self.live), "--to", f"{self.live}.bak-nope")
+        self.assertEqual(snapshot(self.live), before)
+
+    def test_a_failed_second_rename_puts_the_live_tree_back(self) -> None:
+        before = snapshot(self.live)
+        with self.assertRaisesRegex(RuntimeError, "Switching"):
+            deploy.swap(LocalClient(self.sftp), str(self.live), f"{self.live}.missing", f"{self.live}.bak-x")
+        self.assertEqual(snapshot(self.live), before)
+
+    def test_dangerous_roots_are_refused(self) -> None:
+        for root in ("/", ".", "", "~"):
+            with self.assertRaises(ValueError):
+                deploy.outer_roots([root])
 
 
 class DryRunCliTests(unittest.TestCase):
