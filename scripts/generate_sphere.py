@@ -4,7 +4,13 @@
 import math
 import os
 
-def generate_sphere(radius=1.0, sectors=32, stacks=16, output_path="resource/models/sphere.obj"):
+# The renderer assumes this radius: SceneScale::kMeshRadius (src/Solar_System/SceneScale.h) is 2, and realistic
+# scale, the atmosphere and aurora shells and the Sun's art radius are all computed from it.
+# scripts/sphere-radius.test.mjs fails when the two disagree.
+MESH_RADIUS = 2.0
+
+
+def generate_sphere(radius=MESH_RADIUS, sectors=128, stacks=64, output_path="resource/models/sphere.obj"):
     """
     Generate a UV sphere using latitude-longitude parameterization.
 

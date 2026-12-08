@@ -18,6 +18,12 @@
     box-sizing: border-box;
 }
 
+/* The `hidden` attribute is the one switch for "closed". Author rules such as `.timeline-panel { display: flex }`
+   would otherwise beat the user-agent `[hidden] { display: none }` and leave a panel open with a dead close button. */
+[hidden] {
+    display: none !important;
+}
+
 body {
     min-width: 320px;
     min-height: 100vh;
@@ -1492,4 +1498,85 @@ body.observe-mode #magnetic-fields-enabled {
 
 .sky-object-card-facts dd {
     margin: 0;
+}
+
+/* No-JavaScript notice (index.html <noscript>). */
+.noscript-note {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    display: grid;
+    place-items: center;
+    margin: 0;
+    padding: 24px;
+    color: #f7fbff;
+    background: #05070f;
+    text-align: center;
+    line-height: 1.5;
+}
+
+/* Credits and licences (credits.ts). A <dialog> is `display: none` until opened, and the [hidden] rule above does
+   not apply to it, so only its open state sets `display`. */
+.credits-dialog {
+    width: min(560px, calc(100vw - 24px));
+    max-height: calc(100dvh - 24px);
+    padding: 0;
+    color: #e8f1f7;
+    background: rgba(8, 12, 20, 0.97);
+    border: 1px solid rgba(120, 200, 255, 0.3);
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+.credits-dialog[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+.credits-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.6);
+}
+
+.credits-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.credits-header h2 {
+    margin: 0;
+    font-size: 1.05rem;
+}
+
+.credits-body {
+    padding: 4px 16px 16px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    font-size: 0.88rem;
+    line-height: 1.5;
+}
+
+.credits-body h3 {
+    margin: 14px 0 4px;
+    font-size: 0.85rem;
+    color: #8fd3f5;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.credits-body p,
+.credits-body ul {
+    margin: 0;
+}
+
+.credits-body ul {
+    padding-left: 18px;
+}
+
+.credits-body a {
+    color: #7fd0ff;
 }

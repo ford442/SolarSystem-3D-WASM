@@ -133,6 +133,16 @@ answers `302` to an off-site error page, so "not 404" does not mean "present".
 (c) The "State of the App" report, from the deployed app at that commit: console and network capture, the smoke run, and
 screenshots at 1366×768 and 390×844, against the template in the step issue.
 
+## Visual polish (step 3, #189)
+
+- `[hidden]` always wins: `style.css` has one global `[hidden] { display: none !important }`, so a component's own
+  `display` can no longer reopen a panel the code closed. `e2e/support/pageContract.vitest.ts` fails without it.
+- `resource/models/sphere.obj` is a radius-2 sphere (`scripts/generate_sphere.py`), the radius `SceneScale::kMeshRadius`
+  and every size computed from it assume. The committed stand-in was radius 1 and 32x16 facets. `scripts/sphere-radius.test.mjs`
+  fails when the file and the constant disagree. **The live `sphere.obj` has to be replaced too** (it is a deploy-only file
+  on the server): check `verify-deployment.mjs` output and the atmosphere halo against the planet limb after deploying.
+- The on-screen font is Liberation Sans (OFL), not Arial. Credits and licences: [CREDITS.md](CREDITS.md).
+
 ## Known gaps (as found on 2026-12-07)
 
 - **The core models are not in git.** `phobos.obj`, `deimos.obj`, `saturn_ring.obj` and `uranus_ring.obj` exist only on the

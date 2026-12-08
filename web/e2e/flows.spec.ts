@@ -229,6 +229,13 @@ test.describe('desktop flows', () => {
             await expect(page.locator(panel)).toBeHidden();
         }
 
+        // Credits: a modal dialog that Escape closes.
+        await page.locator('#credits-open').click();
+        await expect(page.locator('#credits-dialog')).toBeVisible();
+        await expect(page.locator('#credits-dialog')).toContainText('SIL Open Font License');
+        await page.keyboard.press('Escape');
+        await expect(page.locator('#credits-dialog')).toBeHidden();
+
         // The planet card opens on focus and its dismiss button hides it.
         await page.locator('#explorer-body-list [data-planet-index="3"]').click();
         await expect(page.locator('#planet-info-card')).toBeVisible();

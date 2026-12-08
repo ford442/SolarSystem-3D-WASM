@@ -2,12 +2,21 @@
 <html lang="en">
     <head>
         <meta charset="UTF-8" />
-        <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+        <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+        <title>Solar System 3D</title>
         <meta
-            name="viewport"
-            content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+            name="description"
+            content="An interactive 3D Solar System in your browser: real planet and moon positions for any date, an Observe-mode night sky, space weather, a flight planner and the nearest exoplanet systems."
         />
-        <title>SolarSystem WASM</title>
+        <meta name="theme-color" content="#05070f" />
+        <meta property="og:type" content="website" />
+        <meta property="og:title" content="Solar System 3D" />
+        <meta
+            property="og:description"
+            content="Fly through the Solar System, scrub time, watch the sky from any place on Earth and plan a transfer to Mars."
+        />
+        <meta name="twitter:card" content="summary" />
         <style>
             /* FOUC-critical: canvas fills the viewport before style.css loads. */
             body {
@@ -32,6 +41,12 @@
         </style>
     </head>
     <body>
+        <noscript>
+            <p class="noscript-note">
+                Solar System 3D is a WebGL&nbsp;2 and WebAssembly app and needs JavaScript. Turn JavaScript on for this
+                site and reload the page.
+            </p>
+        </noscript>
         <div id="loading-container">
             <div id="loading-text">Loading SolarSystem...</div>
             <div id="progress-bar-container">
@@ -415,6 +430,9 @@
                     <button id="enter-vr" class="settings-vr" type="button" hidden>Enter VR</button>
                     <button id="exit-vr" class="settings-vr settings-vr-exit" type="button" hidden>Exit VR</button>
                 </fieldset>
+                <button id="credits-open" class="settings-share" type="button" aria-haspopup="dialog">
+                    Credits and licences…
+                </button>
                 <p id="settings-status" class="settings-status" aria-live="polite">Initializing controls…</p>
             </div>
         </aside>
@@ -602,6 +620,62 @@
             <div id="touch-joystick-base" class="touch-joystick-base" aria-hidden="true"></div>
             <div id="touch-joystick-knob" class="touch-joystick-knob" aria-hidden="true"></div>
         </div>
+        <dialog id="credits-dialog" class="credits-dialog" aria-labelledby="credits-title">
+            <form method="dialog" class="credits-header">
+                <h2 id="credits-title">Credits and licences</h2>
+                <button id="credits-close" class="timeline-btn" type="submit" aria-label="Close credits">Close</button>
+            </form>
+            <div class="credits-body">
+                <h3>Code</h3>
+                <p>
+                    Based on
+                    <a href="https://github.com/GlebchanskyGit/SolarSystem-3D" target="_blank" rel="noopener"
+                        >GlebchanskyGit/SolarSystem-3D</a
+                    >
+                    (see <code>LICENSE.md</code>). Runs on Emscripten, GLFW, FreeType, Assimp and GLM.
+                </p>
+                <h3>Music</h3>
+                <p>
+                    Tracks by
+                    <a href="https://www.stellardrone.com/" target="_blank" rel="noopener">Stellardrone</a>, licensed
+                    under
+                    <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener"
+                        >Creative Commons Attribution 4.0</a
+                    >. If a track does not play, the scene is unaffected; use “Mute music” in Settings.
+                </p>
+                <h3>Font</h3>
+                <p>
+                    On-screen labels use Liberation Sans, © Google and Red Hat, under the
+                    <a href="https://openfontlicense.org/" target="_blank" rel="noopener">SIL Open Font License 1.1</a>.
+                </p>
+                <h3>Data</h3>
+                <ul>
+                    <li>
+                        Planet positions: JPL approximate Keplerian elements (Standish); the Moon from Meeus ch. 47.
+                    </li>
+                    <li>
+                        Bright stars: Yale Bright Star Catalogue (public domain); faint stars: ESA Gaia DR3 (CC BY-SA
+                        3.0 IGO).
+                    </li>
+                    <li>Asteroids and comets: Minor Planet Center orbits; close approaches: JPL SBDB (NASA).</li>
+                    <li>Exoplanet systems: NASA Exoplanet Archive.</li>
+                    <li>
+                        Terrain heights: MESSENGER MLA/MDIS (Mercury), SRTM and ETOPO 2022 (Earth), MGS MOLA (Mars) and
+                        LRO LOLA (Moon); NASA, USGS, NOAA, public domain.
+                    </li>
+                </ul>
+                <h3>Planet textures</h3>
+                <p>
+                    Surface textures are credited in
+                    <a
+                        href="https://github.com/ford442/SolarSystem-3D-WASM/blob/main/docs/CREDITS.md"
+                        target="_blank"
+                        rel="noopener"
+                        >docs/CREDITS.md</a
+                    >.
+                </p>
+            </div>
+        </dialog>
         <canvas class="emscripten" id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
         <script type="module" src="/src/main.ts"></script>
     </body>
