@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import { normalizeBase } from './src/buildBase';
 import { buildInfoPlugin, collectVersionJson } from './vite.buildInfo';
+import { testFixturesPlugin } from './vite.testFixtures';
 
 // Dev only: serve ../resource/shaders at <base>__dev/shaders/ for the shader hot reload
 // (src/shaderReload.ts). The build preloads shaders into the .data bundle instead.
@@ -52,7 +53,15 @@ const webDir = fileURLToPath(new URL('.', import.meta.url));
 
 export default defineConfig({
   base,
-  plugins: [devShaderRoute(), buildInfoPlugin(collectVersionJson(webDir, base))],
+  plugins: [
+    devShaderRoute(),
+    buildInfoPlugin(collectVersionJson(webDir, base)),
+    // Only active under SOLARSYSTEM_TEST_FIXTURES=1 (playwright.config.ts): fixtures + real 404s for `vite preview`.
+    testFixturesPlugin(
+      fileURLToPath(new URL('../tests/fixtures/web-assets', import.meta.url)),
+      fileURLToPath(new URL('../resource/models', import.meta.url)),
+    ),
+  ],
   server: {
     fs: {
       // Allow serving files from one level up to the project root

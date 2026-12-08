@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config';
 // drives the real app and runs with `npm run test:smoke`.
 export default defineConfig({
   test: {
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'e2e/support/*.vitest.ts'],
     environment: 'node',
   },
 });

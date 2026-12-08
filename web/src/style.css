@@ -871,6 +871,12 @@ body.in-other-system #explorer-conjunction {
     -webkit-backdrop-filter: blur(12px);
 }
 
+/* `display: flex` above would otherwise beat the `hidden` attribute, leaving the dock open on first load
+   and its close button a no-op (also the flight planner, which reuses the class). */
+.timeline-panel[hidden] {
+    display: none;
+}
+
 /* Flight planner (flightPlanner.ts): the timeline dock's look, docked bottom-left. */
 .flight-panel {
     left: max(16px, env(safe-area-inset-left));
@@ -1102,6 +1108,24 @@ body.capturing #canvas {
         right: max(8px, env(safe-area-inset-right));
         width: min(300px, calc(100vw - 16px));
         max-height: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    }
+
+    /* Two 300 px panels cannot sit side by side on a phone: collapsed they share the width (no overlapping
+       headers), and whichever is open is above the other. */
+    .explorer-panel.is-collapsed,
+    .settings-panel.is-collapsed {
+        width: calc(50vw - 12px);
+    }
+
+    .explorer-panel:not(.is-collapsed),
+    .settings-panel:not(.is-collapsed) {
+        z-index: 901;
+    }
+
+    /* An open dock stays reachable above an expanded side panel. */
+    .timeline-panel,
+    .flight-panel {
+        z-index: 902;
     }
 
     .timeline-panel {
