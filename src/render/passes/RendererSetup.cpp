@@ -102,7 +102,7 @@ void Renderer::Init(const SimState& sim, FT_Library ft, glm::ivec2 display) {
     LogQualityTier(qualitySettings, _hdrEnabled, sim.shadowQuality, sim.contextSamples);
 
     _mainTextShader = &_shaders.Get(textSpec);
-    _textRenderer = std::make_unique<TextRenderer>(ft, "resource/fonts/Arial.ttf");
+    _textRenderer = std::make_unique<TextRenderer>(ft, "resource/fonts/LiberationSans-Regular.ttf");
     FT_Done_FreeType(ft);
     _shadowMapShader = &_shaders.Get(shadowSpec);
     _mainSkyBoxShader = &_shaders.Get(skyBoxSpec);

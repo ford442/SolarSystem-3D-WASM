@@ -1,6 +1,7 @@
 import './style.css';
 import Module, { type SolarSystemModule, type SolarSystemModuleConfig } from './SolarSystem.js';
 import { buildShareableUrl, parseDeepLinkFromUrl, runtimeLinkReaders } from './deepLink';
+import { initCredits } from './credits';
 import { queryRequired, queryRequiredIn } from './dom';
 import { showFatalPanel } from './fatalOverlay';
 import { initEducationalLayer, initStormCard } from './educationalLayer';
@@ -59,6 +60,10 @@ const musicVolumeValue = queryRequired('music-volume-value', HTMLOutputElement);
 const musicMutedInput = queryRequired('music-muted', HTMLInputElement);
 const settingsReset = queryRequired('settings-reset', HTMLButtonElement);
 const copyViewLinkButton = queryRequired('copy-view-link', HTMLButtonElement);
+initCredits({
+    dialog: queryRequired('credits-dialog', HTMLDialogElement),
+    openButton: queryRequired('credits-open', HTMLButtonElement),
+});
 const settingsStatus = queryRequired('settings-status');
 const skyEventChip = queryRequired('next-sky-event');
 const skyEventText = queryRequired('next-sky-event-text');
