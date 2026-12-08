@@ -9,7 +9,13 @@
 // toolchain, and the baseline records which one it was taken with (.emsdk-version). An entry whose
 // baseline is null is printed but not gated, so a new artifact can be added before its size is known.
 // A missing artifact fails: a build that lost its .wasm must not pass for being smaller.
+//
+// Absolute budget (release step 4, #190): the bytes a cold first visit downloads before the scene can start
+// (index.html, the app JS and CSS, the larger .wasm, the .data and the threaded glue), Brotli-compressed as
+// the server sends them (web/public/.htaccess), must stay under `budgets.firstLoadBrotliBytes`. The relative
+// gate stops a jump; this stops slow creep across baseline refreshes.
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { brotliCompressSync, constants as zlib } from 'node:zlib';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -27,6 +33,64 @@ export const ARTIFACTS = [
   { name: 'app JS (dist/assets/*.js)', dir: 'web/dist/assets', ext: '.js' },
   { name: 'app CSS (dist/assets/*.css)', dir: 'web/dist/assets', ext: '.css' },
 ];
+
+/** What a cold first visit downloads before the scene starts; the page loads one of the two .wasm files. */
+export const FIRST_LOAD = {
+  files: ['web/dist/index.html', 'web/public/SolarSystem.data', 'web/public/SolarSystem-mt.js'],
+  dirs: [
+    { dir: 'web/dist/assets', ext: '.js' },
+    { dir: 'web/dist/assets', ext: '.css' },
+  ],
+  oneOf: ['web/public/SolarSystem.wasm', 'web/public/SolarSystem-mt.wasm'],
+};
+
+const brotli = (bytes) =>
+  brotliCompressSync(bytes, {
+    params: { [zlib.BROTLI_PARAM_QUALITY]: 11, [zlib.BROTLI_PARAM_SIZE_HINT]: bytes.length },
+  }).length;
+
+/** The .br the build already wrote for a binary (web/vite.wasmRelease.ts: dist/wasm/<release>/<name>.br), if any. */
+function prebuiltBrotli(base, path) {
+  const releases = join(base, 'web', 'dist', 'wasm');
+  if (!existsSync(releases)) return null;
+  const name = path.split(/[\\/]/).pop();
+  for (const release of readdirSync(releases)) {
+    const candidate = join(releases, release, `${name}.br`);
+    // Only when it is this file's: the release folder of an older build may still be in dist/.
+    if (existsSync(candidate) && statSync(join(releases, release, name), { throwIfNoEntry: false })?.size === statSync(path).size) {
+      return statSync(candidate).size;
+    }
+  }
+  return null;
+}
+
+const brotliOf = (base, path) => prebuiltBrotli(base, path) ?? brotli(readFileSync(path));
+
+/** Brotli bytes of the first load, or null when a required file is missing. */
+export function measureFirstLoad(base = root, spec = FIRST_LOAD) {
+  let total = 0;
+  for (const file of spec.files) {
+    const path = join(base, file);
+    if (!existsSync(path)) return null;
+    total += brotliOf(base, path);
+  }
+  for (const { dir, ext } of spec.dirs) {
+    const path = join(base, dir);
+    if (!existsSync(path)) return null;
+    for (const name of readdirSync(path).filter((entry) => entry.endsWith(ext))) total += brotli(readFileSync(join(path, name)));
+  }
+  const candidates = spec.oneOf.map((file) => join(base, file)).filter((path) => existsSync(path));
+  if (candidates.length === 0) return null;
+  total += Math.max(...candidates.map((path) => brotliOf(base, path)));
+  return total;
+}
+
+/** null when within budget (or no budget is set), else why not. */
+export function budgetFailure(bytes, budget) {
+  if (budget === undefined || budget === null) return null;
+  if (bytes === null) return 'first-load files are missing (build first)';
+  return bytes > budget ? `first load is ${bytes.toLocaleString('en-US')} B Brotli, over the ${budget.toLocaleString('en-US')} B budget` : null;
+}
 
 /** Bytes of one artifact, or null when it is not there. */
 export function measure(artifact, base = root) {
@@ -102,6 +166,7 @@ function main() {
         'build whose growth is intended, and say why in the commit.',
       emscripten: emsdk,
       recorded: new Date().toISOString().slice(0, 10),
+      ...(baselineFile.budgets ? { budgets: baselineFile.budgets } : {}),
       files: current,
     };
     writeFileSync(BASELINE_PATH, `${JSON.stringify(next, null, 2)}\n`);
@@ -111,6 +176,19 @@ function main() {
 
   const rows = compare(baselineFile.files ?? {}, current, tolerance);
   console.log(formatTable(rows, tolerance));
+  const budget = baselineFile.budgets?.firstLoadBrotliBytes;
+  const firstLoad = budget === undefined ? null : measureFirstLoad();
+  const overBudget = budgetFailure(firstLoad, budget);
+  if (budget !== undefined) {
+    console.log(
+      `First load (Brotli): ${firstLoad === null ? '-' : firstLoad.toLocaleString('en-US')} B of a ${budget.toLocaleString('en-US')} B budget` +
+        (overBudget ? '  OVER' : '  ok'),
+    );
+  }
+  if (overBudget) {
+    console.error(`\n${overBudget}. Budgets are in scripts/bundle-size-baseline.json (budgets), agreed in #190.`);
+    process.exit(1);
+  }
   const bad = failures(rows);
   if (bad.length > 0) {
     console.error(

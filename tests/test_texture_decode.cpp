@@ -94,6 +94,37 @@ TEST(TextureDecode, RejectsOversizeAndGarbage) {
     EXPECT_THROW(DecodeTexture("junk.ktx2", garbage, Target(true)), std::runtime_error);
 }
 
+TEST(TextureDecode, DropsTopMipLevelsThatExceedTheLimit) {
+    // 64x32 with a full chain (7 levels) under a 16 px limit starts at level 2 (16x8).
+    const auto file = DdsTestWriter::Make(DdsTestWriter::Format::Dxt5, 64, 32, 7);
+    const TexturePayload payload = DecodeTexture("chain.dds", file, Target(true, true, 16));
+    EXPECT_EQ(payload.skippedLevels, 2u);
+    EXPECT_EQ(payload.width, 16u);
+    EXPECT_EQ(payload.height, 8u);
+    ASSERT_EQ(payload.levels.size(), 5u);
+    EXPECT_EQ(payload.levels[0].width, 16u);
+    EXPECT_EQ(payload.levels[0].height, 8u);
+
+    // The same file without a limit keeps every level; one without a chain cannot shrink.
+    EXPECT_EQ(DecodeTexture("chain.dds", file, Target(true, true)).levels.size(), 7u);
+    const auto single = DdsTestWriter::Make(DdsTestWriter::Format::Dxt5, 64, 32, 1);
+    EXPECT_THROW(DecodeTexture("single.dds", single, Target(true, true, 16)), std::runtime_error);
+
+    // Without S3TC the CPU decodes only the levels that are kept.
+    const TexturePayload rgba = DecodeTexture("chain.dds", file, Target(false, true, 32));
+    EXPECT_EQ(rgba.skippedLevels, 1u);
+    EXPECT_EQ(rgba.levels[0].width, 32u);
+    EXPECT_EQ(rgba.levels[0].size, 32u * 16u * 4u);
+}
+
+TEST(TextureDecode, CapsTheLimitForTheWeb) {
+    EXPECT_EQ(CappedTextureSize(16384, kWebTextureSizeCap), 8192);
+    EXPECT_EQ(CappedTextureSize(16384, kMobileTextureSizeCap), 4096);
+    EXPECT_EQ(CappedTextureSize(2048, kMobileTextureSizeCap), 2048);
+    EXPECT_EQ(CappedTextureSize(0, kWebTextureSizeCap), 8192);
+    EXPECT_EQ(CappedTextureSize(16384, 0), 16384);
+}
+
 TEST(TextureDecode, ReadsTheCommittedPlaceholdersAndLuts) {
     const std::string root = SOLARSYSTEM_SOURCE_DIR;
     const TexturePayload dds = DecodeTexture(

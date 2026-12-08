@@ -110,6 +110,7 @@ export interface CachedCwrapExports {
     endCapture: () => void;
     getShaderSourceFiles: () => string;
     reloadShaders: () => number;
+    debugAbort: () => void;
 }
 
 export function createCachedCwrapExports(cwrap: SolarSystemCwrap): CachedCwrapExports {
@@ -222,7 +223,8 @@ export function createCachedCwrapExports(cwrap: SolarSystemCwrap): CachedCwrapEx
     endCapture: cwrap('EndCapture', null, []),
     getShaderSourceFiles: cwrap('GetShaderSourceFiles', 'string', []),
     reloadShaders: cwrap('ReloadShaders', 'number', []),
+    debugAbort: cwrap('DebugAbort', null, []),
     };
 }
 
-export const EXPORT_COUNT = 108;
+export const EXPORT_COUNT = 109;

@@ -107,5 +107,6 @@
   "_StepCaptureFrame",
   "_EndCapture",
   "_GetShaderSourceFiles",
-  "_ReloadShaders"
+  "_ReloadShaders",
+  "_DebugAbort"
 ]

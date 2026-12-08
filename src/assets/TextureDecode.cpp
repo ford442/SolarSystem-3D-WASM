@@ -42,17 +42,26 @@ public:
     }
 };
 
-void ValidateSize(const std::string& path, std::uint32_t width, std::uint32_t height,
-                  const TextureDecodeTarget& target) {
+/**
+ * The first mip level that fits the target's size limit: 0 when the texture fits or there is no limit.
+ * A texture with a chain drops its top levels instead of failing (a 16384 map on an 8192 GPU, or any
+ * map over the phone cap); one without a chain small enough to fit is rejected.
+ */
+std::uint32_t FirstFittingLevel(const std::string& path, std::uint32_t width, std::uint32_t height,
+                                std::uint32_t levelCount, const TextureDecodeTarget& target) {
     if (target.maxTextureSize <= 0) {
-        return;
+        return 0;
     }
     const auto limit = static_cast<std::uint32_t>(target.maxTextureSize);
-    if (width > limit || height > limit) {
-        throw std::runtime_error("Texture dimensions " + std::to_string(width) + "x" + std::to_string(height) +
-                                 " exceed GL_MAX_TEXTURE_SIZE (" + std::to_string(target.maxTextureSize) + ") for " +
-                                 path);
+    for (std::uint32_t level = 0; level < levelCount && level < 32; ++level) {
+        if (std::max<std::uint32_t>(width >> level, 1) <= limit &&
+            std::max<std::uint32_t>(height >> level, 1) <= limit) {
+            return level;
+        }
     }
+    throw std::runtime_error("Texture dimensions " + std::to_string(width) + "x" + std::to_string(height) + " (" +
+                             std::to_string(levelCount) + " mip level(s)) exceed the texture size limit (" +
+                             std::to_string(target.maxTextureSize) + ") for " + path);
 }
 
 void AppendLevel(TexturePayload& payload, std::uint32_t width, std::uint32_t height, const std::uint8_t* data,
@@ -85,9 +94,12 @@ TexturePayload DecodeKtx2(const std::string& path, const std::vector<std::uint8_
 
     TexturePayload payload;
     payload.path = path;
-    payload.width = file.pixelWidth;
-    payload.height = std::max<std::uint32_t>(file.pixelHeight, 1);
-    ValidateSize(path, payload.width, payload.height, target);
+    const std::uint32_t firstLevel =
+        FirstFittingLevel(path, file.pixelWidth, std::max<std::uint32_t>(file.pixelHeight, 1),
+                          static_cast<std::uint32_t>(file.levels.size()), target);
+    payload.skippedLevels = firstLevel;
+    payload.width = std::max<std::uint32_t>(file.pixelWidth >> firstLevel, 1);
+    payload.height = std::max<std::uint32_t>(std::max<std::uint32_t>(file.pixelHeight, 1) >> firstLevel, 1);
 
     const TextureFormats::BlockLayout layout = TextureFormats::LayoutFromVkFormat(file.vkFormat);
     payload.compressed = layout.compressed;
@@ -103,7 +115,7 @@ TexturePayload DecodeKtx2(const std::string& path, const std::vector<std::uint8_
         payload.type = upload.type;
     }
 
-    for (std::size_t level = 0; level < file.levels.size(); ++level) {
+    for (std::size_t level = firstLevel; level < file.levels.size(); ++level) {
         const ktx2::Level& entry = file.levels[level];
         const std::size_t expected = TextureFormats::ExpectedLevelBytes(file.vkFormat, entry.width, entry.height);
         if (expected == 0 || entry.byteLength < expected || entry.byteOffset + expected > bytes.size()) {
@@ -145,10 +157,11 @@ TexturePayload DecodeDds(const std::string& path, const std::vector<std::uint8_t
 
     TexturePayload payload;
     payload.path = path;
-    payload.width = image.get_width();
-    payload.height = image.get_height();
-    ValidateSize(path, payload.width, payload.height, target);
     const unsigned int levelCount = image.get_num_mipmaps() + 1;
+    const std::uint32_t firstLevel = FirstFittingLevel(path, image.get_width(), image.get_height(), levelCount, target);
+    payload.skippedLevels = firstLevel;
+    payload.width = std::max<std::uint32_t>(image.get_width() >> firstLevel, 1);
+    payload.height = std::max<std::uint32_t>(image.get_height() >> firstLevel, 1);
     const std::uint32_t format = image.get_format();
 
     if (image.is_compressed() && target.formats.s3tc) {
@@ -158,7 +171,7 @@ TexturePayload DecodeDds(const std::string& path, const std::vector<std::uint8_t
         payload.blockHeight = 4;
         payload.texelOrBlockBytes = (format == kGlRgbS3tcDxt1 || format == kGlRgbaS3tcDxt1) ? 8 : 16;
         payload.padBaseToBlock = target.webGl;
-        for (unsigned int level = 0; level < levelCount; ++level) {
+        for (unsigned int level = firstLevel; level < levelCount; ++level) {
             const std::uint8_t* data = nullptr;
             unsigned int width = 0, height = 0, size = 0;
             DdsLevel(image, level, data, width, height, size);
@@ -180,14 +193,14 @@ TexturePayload DecodeDds(const std::string& path, const std::vector<std::uint8_t
                                      std::to_string(static_cast<unsigned>(format)) + " has no software decoder for " +
                                      path);
         }
-        for (unsigned int level = 0; level < levelCount; ++level) {
+        for (unsigned int level = firstLevel; level < levelCount; ++level) {
             const std::uint8_t* blocks = nullptr;
             unsigned int width = 0, height = 0, size = 0;
             DdsLevel(image, level, blocks, width, height, size);
             const std::vector<std::uint8_t> rgba =
                 BlockCompression::DecodeS3tcToRgba8(format, blocks, size, width, height);
             if (rgba.empty()) {
-                if (level == 0) {
+                if (level == firstLevel) {
                     throw std::runtime_error("Software DXT decode failed for " + path);
                 }
                 break; // a short chain is survivable
@@ -215,7 +228,7 @@ TexturePayload DecodeDds(const std::string& path, const std::vector<std::uint8_t
     } else if (!widen) {
         payload.format = format;
     }
-    for (unsigned int level = 0; level < levelCount; ++level) {
+    for (unsigned int level = firstLevel; level < levelCount; ++level) {
         const std::uint8_t* data = nullptr;
         unsigned int width = 0, height = 0, size = 0;
         DdsLevel(image, level, data, width, height, size);
@@ -239,6 +252,13 @@ TexturePayload DecodeDds(const std::string& path, const std::vector<std::uint8_t
 }
 
 } // namespace
+
+int CappedTextureSize(int gpuMaxTextureSize, int cap) {
+    if (cap <= 0) {
+        return gpuMaxTextureSize;
+    }
+    return gpuMaxTextureSize <= 0 ? cap : std::min(gpuMaxTextureSize, cap);
+}
 
 std::vector<std::uint8_t> ReadTextureFile(const std::string& path) {
     std::ifstream stream(path, std::ios::binary | std::ios::ate);

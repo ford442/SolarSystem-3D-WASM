@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { compare, failures, formatTable, measure } from './check-bundle-size.mjs';
+import { budgetFailure, compare, failures, formatTable, measure, measureFirstLoad } from './check-bundle-size.mjs';
 
 test('growth up to the tolerance passes, past it fails', () => {
   const rows = compare({ a: 1000, b: 1000, c: 1000 }, { a: 1100, b: 1101, c: 900 }, 0.1);
@@ -59,4 +59,26 @@ test('the table names every artifact and its status', () => {
   assert.match(table, /GREW\s+a\s+150 B\s+\(baseline 100 \+50\.00%\)/);
   assert.match(table, /UNTRACKED\s+b/);
   assert.match(table, /gate: \+10%/);
+});
+
+test('the first-load budget: Brotli bytes of the files a cold visit needs, gated when a budget is set', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'first-load-'));
+  try {
+    mkdirSync(join(dir, 'assets'));
+    writeFileSync(join(dir, 'index.html'), '<!doctype html>'.repeat(100));
+    writeFileSync(join(dir, 'assets', 'a.js'), 'console.log(1);'.repeat(100));
+    writeFileSync(join(dir, 'small.wasm'), new Uint8Array(10));
+    writeFileSync(join(dir, 'big.wasm'), new Uint8Array(4000).map((_, i) => (i * 7919) % 251));
+    const spec = { files: ['index.html'], dirs: [{ dir: 'assets', ext: '.js' }], oneOf: ['small.wasm', 'big.wasm'] };
+    const bytes = measureFirstLoad(dir, spec);
+    assert.ok(bytes > 0 && bytes < 4000 + 200, `measured ${bytes}`);
+    assert.equal(measureFirstLoad(dir, { ...spec, files: ['missing.html'] }), null);
+
+    assert.equal(budgetFailure(bytes, undefined), null);
+    assert.equal(budgetFailure(bytes, bytes), null);
+    assert.match(budgetFailure(bytes, bytes - 1), /over the .* B budget/);
+    assert.match(budgetFailure(null, 10), /missing/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

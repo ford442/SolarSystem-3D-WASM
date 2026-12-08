@@ -9,7 +9,10 @@
 //   1. <url>version.json is JSON with a 40-hex sha, equal to --expect-sha / the one in --dist/version.json;
 //   2. the core resources the page cannot start without (models, Star_Spectrum_Low, flares_bright_Low and
 //      the skybox: src/ResourceManifest.cpp, kept in step by a test) answer 200;
-//   3. every non-optional entry of resource/asset-manifest.json answers 200.
+//   3. every non-optional entry of resource/asset-manifest.json answers 200;
+//   4. delivery (release step 4, #190): index.html and version.json revalidate (no-cache); the binaries live in
+//      wasm/<version.json wasmRelease>/, are `immutable` and compressed; data carries no COEP/COOP; and a missing
+//      path answers a real 404 (web/public/.htaccess).
 // "Answers 200" means a 200 whose Content-Type is not text/html. A missing path often answers 302 to an
 // off-site 404 page, or 200 with index.html from a SPA fallback; neither is a file, so neither passes.
 import { existsSync, readFileSync } from 'node:fs';
@@ -36,6 +39,41 @@ export const SKYBOX = SKYBOX_FACES.map((face) => [
   `resource/textures_low/Main_SkyBox/${face}.dds`,
   `resource/textures/Main_SkyBox/${face}.dds`,
 ]);
+
+/** This build's binaries under wasm/<wasmRelease>/ (web/vite.wasmRelease.ts); the threaded pair is optional (--no-threads). */
+export const RELEASE_FILES = [
+  { name: 'SolarSystem.wasm', type: /^application\/wasm/i, data: true },
+  { name: 'SolarSystem.data', type: null, data: true },
+  { name: 'SolarSystem-mt.wasm', type: /^application\/wasm/i, data: true, optional: true },
+  { name: 'SolarSystem-mt.js', type: /javascript/i, data: false, optional: true },
+];
+/** Never deployed: it must answer 404, not a redirect or a fallback page. */
+export const MISSING_PROBE = 'resource/__verify-deployment-404-probe.dds';
+
+const maxAge = (cacheControl) => Number(/max-age=(\d+)/i.exec(cacheControl)?.[1] ?? NaN);
+
+/**
+ * Problems with how a response is delivered, for the rules a kind of URL must follow.
+ * @param {{cacheControl?: string, contentEncoding?: string, coep?: string, coop?: string}} r
+ * @param {{immutable?: boolean, revalidate?: boolean, compressed?: boolean, data?: boolean}} rules
+ */
+export function judgeDelivery(r, rules) {
+  const problems = [];
+  const cc = (r.cacheControl ?? '').toLowerCase();
+  if (rules.immutable && !(cc.includes('immutable') && maxAge(cc) >= 86400)) {
+    problems.push(`versioned URL is not cached as immutable (Cache-Control: ${cc || 'none'})`);
+  }
+  if (rules.revalidate && !(/no-cache|no-store/.test(cc) || maxAge(cc) === 0)) {
+    problems.push(`must revalidate on every load (Cache-Control: ${cc || 'none'})`);
+  }
+  if (rules.compressed && !/^(br|gzip)$/i.test((r.contentEncoding ?? '').trim())) {
+    problems.push(`not compressed (Content-Encoding: ${r.contentEncoding || 'none'})`);
+  }
+  if (rules.data && (r.coep || r.coop)) {
+    problems.push('data carries Cross-Origin-Embedder/Opener-Policy (docs/CROSS_ORIGIN_HEADERS.md: page only)');
+  }
+  return problems;
+}
 
 /** @param {{status: number, contentType: string}} r */
 export function judge(r) {
@@ -66,16 +104,28 @@ export function parseArgs(argv) {
   return out;
 }
 
-async function probe(url, retries = 2) {
+function described(res, status = res.status) {
+  return {
+    status,
+    contentType: res.headers.get('content-type') ?? '',
+    location: res.headers.get('location') ?? '',
+    cacheControl: res.headers.get('cache-control') ?? '',
+    contentEncoding: res.headers.get('content-encoding') ?? '',
+    coep: res.headers.get('cross-origin-embedder-policy') ?? '',
+    coop: res.headers.get('cross-origin-opener-policy') ?? '',
+  };
+}
+
+async function probe(url, retries = 2, headers = {}) {
   for (let attempt = 0; ; attempt += 1) {
     try {
-      let res = await fetch(url, { method: 'HEAD', redirect: 'manual' });
+      let res = await fetch(url, { method: 'HEAD', redirect: 'manual', headers });
       if (res.status === 405 || res.status === 501) {
-        res = await fetch(url, { method: 'GET', redirect: 'manual', headers: { Range: 'bytes=0-0' } });
+        res = await fetch(url, { method: 'GET', redirect: 'manual', headers: { ...headers, Range: 'bytes=0-0' } });
         await res.arrayBuffer();
-        if (res.status === 206) return { status: 200, contentType: res.headers.get('content-type') ?? '' };
+        if (res.status === 206) return described(res, 200);
       }
-      return { status: res.status, contentType: res.headers.get('content-type') ?? '', location: res.headers.get('location') ?? '' };
+      return described(res);
     } catch (error) {
       if (attempt >= retries) return { status: 0, contentType: '', error: String(error?.cause?.code ?? error?.message ?? error) };
       await new Promise((done) => setTimeout(done, 400 * (attempt + 1)));
@@ -105,7 +155,7 @@ async function check(base, relative) {
 }
 
 export async function verify(options, log = console.log) {
-  const report = { url: options.url, version: null, core: [], manifest: [], failures: [] };
+  const report = { url: options.url, version: null, core: [], manifest: [], delivery: [], failures: [] };
 
   // 1. version.json
   const version = await probe(new URL('version.json', options.url).toString());
@@ -153,8 +203,52 @@ export async function verify(options, log = console.log) {
   for (const entry of [...report.core, ...report.manifest]) {
     if (!entry.ok) report.failures.push(`${entry.path}: ${entry.why}`);
   }
+
+  // 4. delivery
+  report.delivery = await checkDelivery(options.url, report.version);
+  for (const entry of report.delivery) {
+    for (const problem of entry.problems) report.failures.push(`${entry.path}: ${problem}`);
+  }
   summarize(report, log, options);
   return report;
+}
+
+async function checkDelivery(base, version) {
+  const out = [];
+  const add = (path, r, rules, extra = []) => out.push({ path, status: r.status, ...r, problems: [...extra, ...judgeDelivery(r, rules)] });
+  const accept = { 'Accept-Encoding': 'br, gzip' };
+
+  for (const path of ['', 'version.json']) {
+    const r = await probe(new URL(path, base).toString());
+    add(path || '(index.html)', r, { revalidate: true }, r.status === 200 ? [] : [`HTTP ${r.status}`]);
+  }
+
+  const release = version?.wasmRelease;
+  if (typeof release !== 'string' || !/^[0-9a-f]{8,64}$/.test(release)) {
+    out.push({ path: 'version.json', problems: ['no wasmRelease: the binaries are not at versioned URLs (built before #190)'] });
+  } else {
+    for (const file of RELEASE_FILES) {
+      const path = `wasm/${release}/${file.name}`;
+      const r = await probe(new URL(path, base).toString(), 2, accept);
+      if (file.optional && r.status === 404) continue;
+      const verdict = judge(r);
+      const extra = verdict.ok ? [] : [verdict.why];
+      if (verdict.ok && file.type && !file.type.test(r.contentType)) extra.push(`Content-Type ${r.contentType || 'none'}`);
+      add(path, r, { immutable: true, compressed: true, data: file.data }, extra);
+    }
+  }
+
+  const missing = await probe(new URL(MISSING_PROBE, base).toString());
+  out.push({
+    path: MISSING_PROBE,
+    status: missing.status,
+    problems: missing.status === 404 ? [] : [`a missing file answers HTTP ${missing.status}${missing.location ? ` -> ${missing.location}` : ''}, not 404`],
+  });
+
+  const texture = CORE_TEXTURES[0];
+  const t = await probe(new URL(texture, base).toString());
+  if (t.status === 200) add(texture, t, { data: true });
+  return out;
 }
 
 function summarize(report, log, options) {
@@ -167,6 +261,8 @@ function summarize(report, log, options) {
   log(report.version ? `  version.json  sha ${report.version.sha}  built ${report.version.time}  base ${report.version.base}` : '  version.json  MISSING');
   log(`  core resources    ${report.core.length - bad(report.core).length}/${report.core.length} served`);
   log(`  manifest required ${report.manifest.length - bad(report.manifest).length}/${report.manifest.length} served`);
+  const deliveryBad = report.delivery.filter((entry) => entry.problems.length > 0).length;
+  log(`  delivery          ${report.delivery.length - deliveryBad}/${report.delivery.length} as required (cache, compression, COEP, 404)`);
   const groups = new Map();
   for (const entry of bad(report.manifest)) {
     const dir = entry.path.split('/').slice(0, 2).join('/');

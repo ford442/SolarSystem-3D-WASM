@@ -6,10 +6,21 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { CORE_MODELS, CORE_TEXTURES, SKYBOX, judge, parseArgs, verify } from './verify-deployment.mjs';
+import {
+  CORE_MODELS,
+  CORE_TEXTURES,
+  MISSING_PROBE,
+  RELEASE_FILES,
+  SKYBOX,
+  judge,
+  judgeDelivery,
+  parseArgs,
+  verify,
+} from './verify-deployment.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SHA = 'a'.repeat(40);
+const RELEASE = '0123456789abcdef';
 
 test('judge: only a 200 that is not HTML is a file', () => {
   assert.equal(judge({ status: 200, contentType: 'model/obj' }).ok, true);
@@ -46,7 +57,7 @@ const server = createServer((req, res) => {
     res.writeHead(302, { Location: 'https://elsewhere.invalid/404' }).end(); // not a 404, as on the live site
     return;
   }
-  res.writeHead(entry[0], { 'Content-Type': entry[1] }).end(req.method === 'HEAD' ? undefined : entry[2] ?? '');
+  res.writeHead(entry[0], { 'Content-Type': entry[1], ...(entry[3] ?? {}) }).end(req.method === 'HEAD' ? undefined : entry[2] ?? '');
 });
 await new Promise((done) => server.listen(0, '127.0.0.1', done));
 const base = `http://127.0.0.1:${server.address().port}/staging/`;
@@ -63,9 +74,23 @@ writeFileSync(
   }),
 );
 
+const REVALIDATE = { 'Cache-Control': 'no-cache' };
+const IMMUTABLE = { 'Cache-Control': 'public, max-age=31536000, immutable', 'Content-Encoding': 'br' };
+
 function serveEverything() {
   served.clear();
-  served.set('/staging/version.json', [200, 'application/json', JSON.stringify({ sha: SHA, time: 't', base: '/staging/', dirty: false })]);
+  served.set('/staging/', [200, 'text/html', '<!doctype html>', REVALIDATE]);
+  served.set('/staging/version.json', [
+    200,
+    'application/json',
+    JSON.stringify({ sha: SHA, time: 't', base: '/staging/', dirty: false, wasmRelease: RELEASE }),
+    REVALIDATE,
+  ]);
+  for (const file of RELEASE_FILES) {
+    const type = file.name.endsWith('.wasm') ? 'application/wasm' : file.name.endsWith('.js') ? 'text/javascript' : 'application/octet-stream';
+    served.set(`/staging/wasm/${RELEASE}/${file.name}`, [200, type, '', IMMUTABLE]);
+  }
+  served.set(`/staging/${MISSING_PROBE}`, [404, 'text/html']);
   for (const path of [...CORE_MODELS, ...CORE_TEXTURES]) served.set(`/staging/${path}`, [200, 'application/octet-stream']);
   for (const [low] of SKYBOX) served.set(`/staging/${low}`, [200, 'application/octet-stream']);
   served.set('/staging/resource/textures/Earth_Diffuse.dds', [200, 'application/octet-stream']);
@@ -119,4 +144,34 @@ test('no version.json at all is a failure', async () => {
   serveEverything();
   served.delete('/staging/version.json');
   assert.match((await run()).failures[0], /version\.json: not a JSON file with a 40-hex sha \(HTTP 302/);
+});
+
+test('judgeDelivery: the rules for versioned, revalidated and data URLs', () => {
+  const immutable = { cacheControl: 'public, max-age=31536000, immutable', contentEncoding: 'br' };
+  assert.deepEqual(judgeDelivery(immutable, { immutable: true, compressed: true, data: true }), []);
+  assert.match(judgeDelivery({ cacheControl: 'max-age=172800' }, { immutable: true }).join(), /not cached as immutable/);
+  assert.match(judgeDelivery({ cacheControl: 'max-age=600' }, { revalidate: true }).join(), /must revalidate/);
+  assert.deepEqual(judgeDelivery({ cacheControl: 'max-age=0, must-revalidate' }, { revalidate: true }), []);
+  assert.match(judgeDelivery({ contentEncoding: '' }, { compressed: true }).join(), /not compressed/);
+  assert.match(judgeDelivery({ coep: 'require-corp' }, { data: true }).join(), /Embedder/);
+});
+
+test('delivery: the live host’s old headers, a missing release folder and a 302 for missing files all fail', async () => {
+  serveEverything();
+  assert.deepEqual((await run()).failures, []);
+
+  served.set('/staging/', [200, 'text/html', '', { 'Cache-Control': 'max-age=600' }]);
+  served.set(`/staging/wasm/${RELEASE}/SolarSystem.data`, [200, 'application/octet-stream', '', { 'Cache-Control': 'max-age=172800' }]);
+  served.set(`/staging/${CORE_TEXTURES[0]}`, [200, 'application/octet-stream', '', { 'Cross-Origin-Embedder-Policy': 'require-corp' }]);
+  served.delete(`/staging/${MISSING_PROBE}`); // the default answer is the live site's 302
+  const failures = (await run()).failures.join('\n');
+  assert.match(failures, /\(index\.html\): must revalidate/);
+  assert.match(failures, /SolarSystem\.data: versioned URL is not cached as immutable/);
+  assert.match(failures, /SolarSystem\.data: not compressed/);
+  assert.match(failures, /Star_Spectrum_Low\.dds: data carries Cross-Origin/);
+  assert.match(failures, /404-probe\.dds: a missing file answers HTTP 302 -> https:\/\/elsewhere\.invalid\/404, not 404/);
+
+  serveEverything();
+  served.set('/staging/version.json', [200, 'application/json', JSON.stringify({ sha: SHA, dirty: false }), REVALIDATE]);
+  assert.match((await run()).failures.join('\n'), /no wasmRelease/);
 });

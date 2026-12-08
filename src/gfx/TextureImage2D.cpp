@@ -18,6 +18,9 @@
 #include <utility>
 #include <vector>
 #include "GpuResourceRegistry.h"
+#ifdef __EMSCRIPTEN__
+#include "../QualitySettings.h" // ReadIsMobileWeb: the phone texture cap
+#endif
 
 namespace {
 /** The upload completed but the driver reports no level 0 (MAX_TEXTURE_SIZE, a lost context). */
@@ -67,6 +70,10 @@ TextureDecodeTarget CurrentDecodeTarget() {
     target.maxTextureSize = caps.maxTextureSize;
 #ifdef __EMSCRIPTEN__
     target.webGl = true;
+    // Release step 4 (#190): published maps are at most 8192 px, and a phone takes at most 4096 whatever its
+    // GL limit says (memory). A map with a mip chain starts at the first level that fits; native is uncapped.
+    target.maxTextureSize =
+        CappedTextureSize(caps.maxTextureSize, ReadIsMobileWeb() ? kMobileTextureSizeCap : kWebTextureSizeCap);
 #endif
     return target;
 }
@@ -105,7 +112,12 @@ private:
 class TextureBuild {
 public:
     TextureBuild(TexturePayload payload, GLint wrapParam, GLint minFilter, GLint magFilter)
-        : _payload(std::move(payload)), _wrap(wrapParam), _minFilter(minFilter), _magFilter(magFilter) {}
+        : _payload(std::move(payload)), _wrap(wrapParam), _minFilter(minFilter), _magFilter(magFilter) {
+        if (_payload.skippedLevels > 0) {
+            LOG_INFO("Texture", "%s: uploading from mip level %u (%ux%u), within the texture size limit",
+                     _payload.path.c_str(), _payload.skippedLevels, _payload.width, _payload.height);
+        }
+    }
 
     /** Upload up to `budget` bytes (at least one band). Throws std::runtime_error on GL failure. */
     UploadQueue::Step Advance(std::size_t budget) {

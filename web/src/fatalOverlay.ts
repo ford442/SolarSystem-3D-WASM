@@ -5,6 +5,8 @@ export interface FatalPanelOptions {
     hints?: string[];
     /** Called just before the Reload button reloads; returns the URL to load (defaults to the current one). */
     reloadUrl?: () => string;
+    /** Also offer Continue, which closes the panel: for an error the page may survive (globalErrors.ts). */
+    dismissible?: boolean;
 }
 
 /**
@@ -59,6 +61,15 @@ export function showFatalPanel(options: FatalPanelOptions): HTMLElement {
         }
     });
     panel.appendChild(reload);
+
+    if (options.dismissible) {
+        const dismiss = document.createElement('button');
+        dismiss.type = 'button';
+        dismiss.id = 'fatal-panel-dismiss';
+        dismiss.textContent = 'Continue';
+        dismiss.addEventListener('click', () => panel.remove());
+        panel.appendChild(dismiss);
+    }
 
     document.body.appendChild(panel);
     reload.focus();
