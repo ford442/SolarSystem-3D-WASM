@@ -57,7 +57,10 @@ export default defineConfig({
     devShaderRoute(),
     buildInfoPlugin(collectVersionJson(webDir, base)),
     // Only active under SOLARSYSTEM_TEST_FIXTURES=1 (playwright.config.ts): fixtures + real 404s for `vite preview`.
-    testFixturesPlugin(fileURLToPath(new URL('../tests/fixtures/web-assets', import.meta.url))),
+    testFixturesPlugin(
+      fileURLToPath(new URL('../tests/fixtures/web-assets', import.meta.url)),
+      fileURLToPath(new URL('../resource/models', import.meta.url)),
+    ),
   ],
   server: {
     fs: {

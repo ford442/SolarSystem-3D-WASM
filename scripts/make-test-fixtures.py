@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Write the committed stand-ins for the deploy-only core resources (tests/fixtures/web-assets/).
 
-The page cannot start without sphere/phobos/deimos/saturn_ring/uranus_ring.obj, Star_Spectrum_Low.dds
-and flares_bright_Low.dds (src/ResourceManifest.cpp), and the real ones are published by `deploy.py
-assets`, never committed (sphere.obj is the exception). The browser smoke suite serves these stand-ins
+The page cannot start without phobos/deimos/saturn_ring/uranus_ring.obj, Star_Spectrum_Low.dds and
+flares_bright_Low.dds (src/ResourceManifest.cpp), and it plays the music in web/src/music.ts. The real
+files are published by `deploy.py assets`, never committed (sphere.obj, the one committed model, is
+served from resource/models/ by the preview itself). The browser smoke suite serves these stand-ins
 from the preview server when the build has no copy (web/vite.config.ts, SOLARSYSTEM_TEST_FIXTURES), so
 CI never depends on a deployed file. They never enter dist/ or resource/, so nothing here can be
 uploaded over a real asset.
@@ -81,14 +82,31 @@ def dds_4x4(rgba) -> bytes:
     return header + bytes((b, g, r, a)) * 16
 
 
+def mp3_silence(frames: int = 40) -> bytes:
+    """About one second of silence: MPEG-1 Layer III, 128 kbps, 44.1 kHz, stereo, 417-byte frames of zeros."""
+    header = bytes((0xFF, 0xFB, 0x90, 0x00))
+    return (header + bytes(417 - len(header))) * frames
+
+
+# web/src/music.ts's playlist: the page skips a track that fails to load, and the strict collector fails on that.
+MUSIC_TRACKS = (
+    "Stellardrone - Galaxies",
+    "Stellardrone - Mars",
+    "Stellardrone - Billions And Billions",
+    "Stellardrone - Gravitation (Remix)",
+    "Stellardrone - The Edge of Forever",
+)
+
+
 def main() -> int:
-    # Radii are in the units src/ resource catalogs use for the real meshes' bounding box (about 1).
     write("models/phobos.obj", obj_ellipsoid("phobos", (1.0, 0.85, 0.75)))
     write("models/deimos.obj", obj_ellipsoid("deimos", (1.0, 0.8, 0.7)))
     write("models/saturn_ring.obj", obj_ring("saturn_ring", 22.0, 43.7))   # SystemVisuals.h kRings
     write("models/uranus_ring.obj", obj_ring("uranus_ring", 12.6, 16.0))
     write("textures_low/Star_Spectrum_Low.dds", dds_4x4((255, 230, 180, 255)))
     write("textures_low/flares_bright_Low.dds", dds_4x4((255, 255, 255, 255)))
+    for track in MUSIC_TRACKS:
+        write(f"sounds/{track}.mp3", mp3_silence())
     return 0
 
 

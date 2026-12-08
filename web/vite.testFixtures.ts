@@ -15,9 +15,14 @@ const MIME: Record<string, string> = {
     '.obj': 'text/plain; charset=utf-8',
     '.dds': 'application/octet-stream',
     '.ktx2': 'application/octet-stream',
+    '.mp3': 'audio/mpeg',
 };
 
-export function testFixturesPlugin(fixtureRoot: string): Plugin {
+/**
+ * `fixtureRoot` mirrors the deployed layout (`resource/...`). `committedModels` is the repo's own
+ * `resource/models/`: sphere.obj is the one model that is committed, and nothing preloads it.
+ */
+export function testFixturesPlugin(fixtureRoot: string, committedModels: string): Plugin {
     return {
         name: 'solar-system-test-fixtures',
         apply: 'serve',
@@ -43,8 +48,19 @@ export function testFixturesPlugin(fixtureRoot: string): Plugin {
                     next();
                     return;
                 }
-                const fixture = resolve(fixtureRoot, relative);
-                if (fixture.startsWith(fixtureRoot + sep) && existsSync(fixture) && statSync(fixture).isFile()) {
+                const candidates = [
+                    resolve(fixtureRoot, relative),
+                    ...(relative.startsWith('resource/models/')
+                        ? [resolve(committedModels, relative.slice('resource/models/'.length))]
+                        : []),
+                ];
+                const fixture = candidates.find(
+                    (file) =>
+                        (file.startsWith(fixtureRoot + sep) || file.startsWith(committedModels + sep)) &&
+                        existsSync(file) &&
+                        statSync(file).isFile(),
+                );
+                if (fixture) {
                     void readFile(fixture).then((body) => {
                         res.statusCode = 200;
                         res.setHeader('Content-Type', MIME[extname(fixture)] ?? 'application/octet-stream');

@@ -38,6 +38,8 @@ _codeql_detected_source_root
 # Assets managed via FTP (too large for LFS)
 resource/textures/
 resource/sounds/
+# ...except the silent stand-ins the browser tests serve (scripts/make-test-fixtures.py)
+!tests/fixtures/web-assets/resource/sounds/
 .aider*
 
 # Playwright output
