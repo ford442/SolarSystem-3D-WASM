@@ -15,6 +15,8 @@ export interface VersionJson {
     time: string;
     /** The Vite base this bundle was built for. */
     base: string;
+    /** `<base>wasm/<wasmRelease>/` holds this build's .wasm/.data/threaded glue (vite.wasmRelease.ts); null without binaries. */
+    wasmRelease: string | null;
     toolchain: {
         node: string;
         vite: string;
@@ -50,7 +52,12 @@ function readWasmToolchain(webDir: string): VersionJson['toolchain']['wasm'] {
     }
 }
 
-export function collectVersionJson(webDir: string, base: string, env: NodeJS.ProcessEnv = process.env): VersionJson {
+export function collectVersionJson(
+    webDir: string,
+    base: string,
+    wasmRelease = '',
+    env: NodeJS.ProcessEnv = process.env,
+): VersionJson {
     // BUILD_SHA first: a `git archive` export or a container build has no .git to ask.
     const candidates = [env.BUILD_SHA?.trim(), git(webDir, 'rev-parse', 'HEAD'), env.GITHUB_SHA?.trim()];
     const sha = candidates.find((candidate) => candidate !== undefined && FULL_SHA.test(candidate)) ?? 'unknown';
@@ -61,6 +68,7 @@ export function collectVersionJson(webDir: string, base: string, env: NodeJS.Pro
         dirty: status !== null && status !== '',
         time: new Date(epoch).toISOString(),
         base,
+        wasmRelease: wasmRelease === '' ? null : wasmRelease,
         toolchain: { node: process.version, vite: viteVersion, wasm: readWasmToolchain(webDir) },
     };
 }

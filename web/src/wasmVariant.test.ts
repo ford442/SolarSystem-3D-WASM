@@ -5,6 +5,7 @@ import {
     jobsDisabled,
     locateWasmFile,
     parseGpuRequest,
+    wasmBinaryBase,
     wasmGlue,
 } from './wasmVariant';
 
@@ -34,6 +35,23 @@ describe('locateWasmFile', () => {
             'https://example.com/solar-system/SolarSystem-mt.wasm',
         );
         expect(locateWasmFile('other.js', '/x/', base)).toBe('/x/other.js');
+    });
+});
+
+describe('wasmBinaryBase', () => {
+    const base = new URL('https://example.com/solar-system/');
+    it('puts a build in its release folder and leaves dev on the base', () => {
+        const release = wasmBinaryBase(base, '0123456789abcdef');
+        expect(release.toString()).toBe('https://example.com/solar-system/wasm/0123456789abcdef/');
+        expect(locateWasmFile('SolarSystem-mt.data', '', release)).toBe(
+            'https://example.com/solar-system/wasm/0123456789abcdef/SolarSystem.data',
+        );
+        expect(wasmBinaryBase(base, '')).toBe(base);
+        expect(wasmBinaryBase(base, undefined)).toBe(base);
+    });
+
+    it('refuses an id that is not hex', () => {
+        expect(() => wasmBinaryBase(base, '../x')).toThrow(/not a hex id/);
     });
 });
 

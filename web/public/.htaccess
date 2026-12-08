@@ -1,0 +1,74 @@
+# Apache configuration served with the app (docs/RELEASE.md "Caching and versioned URLs"; release step 4, #190).
+# Needs `AllowOverride FileInfo Indexes` (or All) for this directory. Every block is guarded by <IfModule>, so a
+# server without a module skips it instead of answering 500. scripts/verify-deployment.mjs checks the result.
+
+# --- A missing file is a 404 ---------------------------------------------------------------------------------
+# The host's default answers a missing path with a 302 to an off-site page, which a cache, a fetch() and a test
+# can all mistake for "present".
+ErrorDocument 404 default
+
+# --- Types ----------------------------------------------------------------------------------------------------
+<IfModule mod_mime.c>
+    AddType application/wasm .wasm
+    AddType text/javascript .js .mjs
+    AddType application/json .json
+    AddType application/octet-stream .data .dds .ktx2 .bin
+    # Precompressed siblings (vite.wasmRelease.ts writes them): SolarSystem.data.br is a .data with br encoding.
+    # Many servers map .gz to application/x-gzip, which would replace the inner type: a worker script served as
+    # x-gzip is refused, and a .wasm loses streaming compilation. The outer extension is an encoding only.
+    RemoveType .br .gz
+    AddEncoding br .br
+    AddEncoding gzip .gz
+</IfModule>
+
+# --- Precompressed binaries ----------------------------------------------------------------------------------
+# wasm/<hash>/ holds this build's .wasm, .data and threaded glue, each with .br and .gz beside it. Serve the
+# smallest one the browser accepts; the type comes from the inner extension, the encoding from the outer one.
+# A coding listed with q=0 is refused (RFC 9110 §12.5.3), so "gzip, br;q=0" gets gzip.
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteCond %{HTTP:Accept-Encoding} \bbr\b(?!\s*;\s*q\s*=\s*0(?:\.0{0,3})?\s*(?:,|$))
+    RewriteCond %{REQUEST_FILENAME}.br -f
+    RewriteRule ^(wasm/[0-9a-f]+/[^/]+\.(wasm|data|js))$ $1.br [L,E=no-gzip:1,E=precompressed:1]
+    RewriteCond %{HTTP:Accept-Encoding} \bgzip\b(?!\s*;\s*q\s*=\s*0(?:\.0{0,3})?\s*(?:,|$))
+    RewriteCond %{REQUEST_FILENAME}.gz -f
+    RewriteRule ^(wasm/[0-9a-f]+/[^/]+\.(wasm|data|js))$ $1.gz [L,E=no-gzip:1,E=precompressed:1]
+</IfModule>
+
+# Text the build does not precompress (index.html, JSON, CSS, the .obj meshes) is compressed on the fly.
+<IfModule mod_filter.c>
+    <IfModule mod_deflate.c>
+        AddOutputFilterByType DEFLATE text/html text/css text/plain text/javascript application/javascript application/json image/svg+xml
+    </IfModule>
+</IfModule>
+
+# --- Caching -------------------------------------------------------------------------------------------------
+# Only a URL whose name changes with its content may be cached for good: Vite's hashed assets/ and wasm/<hash>/.
+# Everything else (index.html, version.json, resource/, music) revalidates every time, so a deploy is seen at once;
+# an unchanged file costs a 304. Textures still load once per release from the page's own Cache API store.
+<IfModule mod_expires.c>
+    ExpiresActive Off
+</IfModule>
+<IfModule mod_headers.c>
+    Header unset Expires
+    Header always unset Expires
+    <If "%{REQUEST_URI} =~ m#/(assets/[^/]+-[A-Za-z0-9_-]{8,}\.[a-z0-9]+|wasm/[0-9a-f]{8,64}/[^/]+)$#">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </If>
+    <Else>
+        Header set Cache-Control "no-cache"
+    </Else>
+    <If "-n reqenv('precompressed') || -n reqenv('REDIRECT_precompressed')">
+        Header append Vary Accept-Encoding
+    </If>
+
+    # Cross-origin isolation is a property of the page (and of the worker scripts it starts), not of the data it
+    # fetches: docs/CROSS_ORIGIN_HEADERS.md. Data keeps CORP; COEP and COOP come off (also from a precompressed
+    # .wasm.br, whose URI is the rewritten one). Scripts keep them: the threaded glue is also a worker script.
+    <If "%{REQUEST_URI} =~ m#\.(dds|ktx2|obj|bin|data|wasm|json|mp3|ogg|png|jpe?g|webp|svg|woff2?|ttf)(\.br|\.gz)?$#">
+        Header unset Cross-Origin-Embedder-Policy
+        Header always unset Cross-Origin-Embedder-Policy
+        Header unset Cross-Origin-Opener-Policy
+        Header always unset Cross-Origin-Opener-Policy
+    </If>
+</IfModule>

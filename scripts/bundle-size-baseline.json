@@ -2,16 +2,20 @@
   "tolerance": 0.1,
   "note": "Raw bytes of a Release web build. Refresh with `node scripts/check-bundle-size.mjs --update` after a build whose growth is intended, and say why in the commit.",
   "emscripten": "6.0.0",
-  "recorded": "2026-12-07",
-  "source": "WASM entries: the 'Artifact sizes (Release)' lines of Web build run 46543021543 (emsdk 6.0.0, SOLARSYSTEM_WERROR=ON, tree of main 13315b4). index.html and CSS: vite build of that tree. App JS (279,977 B) is from the 'Check bundle sizes' step of Web build run 47783404431 on 77aef71 (clean CI checkout, emsdk 6.0.0): it embeds the Emscripten glue, which cannot be built outside CI here.",
+  "recorded": "2026-12-08",
+  "budgets": {
+    "firstLoadCompressedBytes": 8000000,
+    "note": "Release step 4 (#190): what a cold visit downloads before the scene starts (index.html, app JS+CSS, the larger .wasm, .data, threaded glue), Brotli q11 as web/public/.htaccess serves it. 8 MB is under 3 s at 25 Mbit/s, which leaves the rest of the 10 s interactive budget for compile, start-up and the first textures. 2026-12-08 build: about 2.0 MB."
+  },
   "files": {
-    "SolarSystem.wasm": 3319650,
-    "SolarSystem-mt.wasm": 3344173,
-    "SolarSystem.data": 2240344,
-    "SolarSystem.js (glue)": 96147,
-    "SolarSystem-mt.js (glue)": 104123,
-    "index.html": 31930,
-    "app JS (dist/assets/*.js)": 279977,
-    "app CSS (dist/assets/*.css)": 20593
-  }
+    "SolarSystem.wasm": 3321760,
+    "SolarSystem-mt.wasm": 3346273,
+    "SolarSystem.data": 2247815,
+    "SolarSystem.js (glue)": 96267,
+    "SolarSystem-mt.js (glue)": 104243,
+    "index.html": 35888,
+    "app JS (dist/assets/*.js)": 283712,
+    "app CSS (dist/assets/*.css)": 22099
+  },
+  "source": "Release build of the step 4 branch (#190) with emsdk 6.0.0, SOLARSYSTEM_WERROR=ON, local container. Refreshed because index.html grew 12.4 % in step 3 (#189: page metadata, credits dialog), which failed the gate on main (Web build run 48162651723); the .wasm and .data sizes are within 0.4 % of the previous CI baseline."
 }

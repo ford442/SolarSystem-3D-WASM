@@ -157,8 +157,14 @@ def load_and_validate_manifest(
     return manifest
 
 
+# The page's entry points go up last: until then the old index.html keeps loading the old binaries,
+# which stay on the server, so a visitor never gets a page whose wasm/<release>/ is half uploaded.
+ENTRY_FILES = frozenset({"index.html", "version.json"})
+
+
 def iter_files(root: Path) -> Iterable[Path]:
-    return (path for path in sorted(root.rglob("*")) if path.is_file())
+    files = (path for path in root.rglob("*") if path.is_file())
+    return sorted(files, key=lambda path: (path.relative_to(root).as_posix() in ENTRY_FILES, path))
 
 
 def ensure_remote_directory(sftp: paramiko.SFTPClient, remote_path: str) -> None:

@@ -225,7 +225,11 @@ export function perfHudRequested(search: string): boolean {
 
 declare global {
     interface Window {
-        __solarSystemPerf?: { latest: () => FrameStats | null };
+        __solarSystemPerf?: {
+            latest: () => FrameStats | null;
+            /** Bytes of Wasm memory now (it only grows); bootstrap.ts adds it for scripts/soak.mjs. */
+            wasmMemoryBytes?: () => number;
+        };
     }
 }
 

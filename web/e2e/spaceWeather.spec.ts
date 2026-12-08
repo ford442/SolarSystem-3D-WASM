@@ -14,7 +14,16 @@ async function boot(page: Page, url: string): Promise<void> {
     );
 }
 
-test('space weather controls, storm chip and deep links drive the runtime', async ({ page, baseURL }) => {
+test('space weather controls, storm chip and deep links drive the runtime', async ({ page, baseURL, strict }) => {
+    // The second boot is a navigation, which cancels the music track if it is still downloading.
+    strict.expect(
+        /\/resource\/sounds\/.*net::ERR_ABORTED/,
+        'the second boot cancels the music download',
+        'request-failed',
+        {
+            optional: true,
+        },
+    );
     const base = baseURL ?? '/';
 
     // Kp held at 7: Earth is in a storm, and the card says the slider holds it (oval 66° − 2°/Kp).

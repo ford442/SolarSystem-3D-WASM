@@ -357,6 +357,8 @@ export interface SolarSystemRuntime {
     getShaderSourceFiles(): string[];
     /** Rebuild the programs whose files changed in MEMFS; returns how many. Dev reload only. */
     reloadChangedShaders(): number;
+    /** Abort the Wasm runtime on purpose (`?crashtest=1`, e2e/fatalErrors.spec.ts). Throws the abort's RuntimeError. */
+    debugAbort(): void;
 }
 
 let activeRuntime: SolarSystemRuntime | null = null;
@@ -540,6 +542,7 @@ export function createSolarSystemRuntime(instance: SolarSystemModule): SolarSyst
                 .split('\n')
                 .filter((path) => path.length > 0),
         reloadChangedShaders: exports.reloadShaders,
+        debugAbort: exports.debugAbort,
     };
 
     activeRuntime = runtime;

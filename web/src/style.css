@@ -1371,7 +1371,19 @@ body.observe-mode #magnetic-fields-enabled {
     cursor: pointer;
 }
 
-#fatal-panel-reload:focus-visible {
+#fatal-panel-dismiss {
+    margin-left: 10px;
+    padding: 8px 18px;
+    font-size: 14px;
+    color: #ffffff;
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.5);
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+#fatal-panel-reload:focus-visible,
+#fatal-panel-dismiss:focus-visible {
     outline: 2px solid #ffffff;
     outline-offset: 2px;
 }

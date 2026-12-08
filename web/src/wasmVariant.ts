@@ -98,16 +98,32 @@ export function wasmGlue(backend: GpuBackend, threads: WasmVariant): string | nu
 }
 
 /**
- * locateFile for any glue: binaries resolve against the deployed base. The two threading
+ * Where this build's binaries are served: `<base>wasm/<release>/`, a folder named by a hash of their bytes
+ * (vite.wasmRelease.ts), so a new app bundle can never meet an old .wasm in the browser's cache. The dev
+ * server has no release folder ('' or unset): the binaries sit at the base itself.
+ */
+export function wasmBinaryBase(deployedBase: URL, release: string | undefined): URL {
+    const id = (release ?? '').trim();
+    if (id === '') {
+        return deployedBase;
+    }
+    if (!/^[0-9a-f]{8,64}$/.test(id)) {
+        throw new Error(`VITE_WASM_RELEASE is not a hex id: ${id}`);
+    }
+    return new URL(`wasm/${id}/`, deployedBase);
+}
+
+/**
+ * locateFile for any glue: binaries resolve against `binaryBase` (wasmBinaryBase). The two threading
  * variants of a backend share one .data (the preload list is the same; build-web.sh checks the
  * bytes): SolarSystem.data for WebGL 2, SolarSystem-wgpu.data (which adds the WGSL) for WebGPU.
  */
-export function locateWasmFile(path: string, prefix: string, deployedBase: URL): string {
+export function locateWasmFile(path: string, prefix: string, binaryBase: URL): string {
     if (path.endsWith('.data')) {
-        return new URL(path.replace(/-mt\.data$/, '.data'), deployedBase).toString();
+        return new URL(path.replace(/-mt\.data$/, '.data'), binaryBase).toString();
     }
     if (path.endsWith('.wasm')) {
-        return new URL(path, deployedBase).toString();
+        return new URL(path, binaryBase).toString();
     }
     return prefix + path;
 }

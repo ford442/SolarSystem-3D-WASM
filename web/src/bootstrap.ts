@@ -4,6 +4,7 @@ import { buildShareableUrl, parseDeepLinkFromUrl, runtimeLinkReaders } from './d
 import { initCredits } from './credits';
 import { queryRequired, queryRequiredIn } from './dom';
 import { showFatalPanel } from './fatalOverlay';
+import { installGlobalErrorHandling } from './globalErrors';
 import { initEducationalLayer, initStormCard } from './educationalLayer';
 import { initObservePanel, type ObservePanelController } from './observe';
 import { publishInitConfig, resolveInitConfig } from './initialSettings';
@@ -20,10 +21,17 @@ import { initWebXr } from './webxr';
 import { installPerfHud, perfHudRequested } from './perfHud';
 import { createSolarSystemRuntime, exposeConsoleHelpers, type SolarSystemRuntime } from './wasmBridge';
 import { installWasmCallbacksOnConfig, registerWasmCallbacks, setModuleInstance } from './wasmCallbacks';
-import { assetCacheEnabled, createAssetFetcher } from './assetCache';
+import { assetCacheEnabled, assetCacheRelease, createAssetFetcher } from './assetCache';
 import { computeGpuSizing } from './gpuContext';
 import { installContextLossHandling, parseLoseContextSeconds, startContextLossCycle } from './contextLoss';
-import { chooseGpuBackend, chooseWasmVariant, locateWasmFile, wasmGlue, type GpuBackend } from './wasmVariant';
+import {
+    chooseGpuBackend,
+    chooseWasmVariant,
+    locateWasmFile,
+    wasmBinaryBase,
+    wasmGlue,
+    type GpuBackend,
+} from './wasmVariant';
 import { requestWebGpuDevice } from './webgpuContext';
 import { formatBuildLine, readBuildInfo } from './buildInfo';
 
@@ -123,6 +131,8 @@ const xrTooltip = queryRequired('xr-tooltip');
 const xrControllers = queryRequired('xr-controllers');
 
 const deployedBaseUrl = new URL(import.meta.env.BASE_URL, window.location.href);
+// This build's .wasm/.data/threaded glue: <base>wasm/<hash>/ in a build, the base itself under `npm run dev`.
+const wasmBaseUrl = wasmBinaryBase(deployedBaseUrl, import.meta.env.VITE_WASM_RELEASE);
 const isMobileDevice = isMobileLikeDevice();
 const runtimeAssetBase = import.meta.env.VITE_ASSET_BASE?.trim() || deployedBaseUrl.toString();
 
@@ -153,6 +163,7 @@ window.__solarSystemAssetBase = runtimeAssetBase;
 if (assetCacheEnabled(window.location.search, import.meta.env.DEV)) {
     window.__solarSystemFetchAsset = createAssetFetcher({
         assetBase: runtimeAssetBase,
+        release: assetCacheRelease(import.meta.env.VITE_BUILD_SHA, import.meta.env.VITE_BUILD_TIME),
         baseHref: window.location.href,
         caches: typeof caches === 'undefined' ? undefined : caches,
         fetch: window.fetch.bind(window),
@@ -210,6 +221,22 @@ function currentViewUrl(): string {
     return buildShareableUrl(runtimeLinkReaders(runtime));
 }
 
+// Anything that fails after start-up: a Wasm abort (out of memory, a failed check) stops the main loop
+// and would leave a frozen canvas; an uncaught error or rejection in page code may break a control.
+// Both now show the panel (globalErrors.ts) instead of failing silently.
+const globalErrors = installGlobalErrorHandling({
+    target: window,
+    show: (options) => {
+        if (!options.dismissible) {
+            settingsStatus.textContent = 'Controls unavailable';
+        }
+        showFatalPanel(options);
+    },
+    reloadUrl: currentViewUrl,
+    onRuntimeStopped: () => music.setMuted(true),
+    started: () => moduleInstance !== null,
+});
+
 type MainLoopControls = Pick<SolarSystemModule, 'pauseMainLoop' | 'resumeMainLoop'>;
 
 // Emscripten's library_browser.js puts these on the module instance, which is built on the
@@ -265,12 +292,13 @@ const moduleConfig: SolarSystemModuleConfig = installWasmCallbacksOnConfig(
     {
         canvas,
         ...(preinitializedWebGLContext ? { preinitializedWebGLContext } : {}),
-        locateFile: (path: string, prefix: string) => locateWasmFile(path, prefix, deployedBaseUrl),
+        locateFile: (path: string, prefix: string) => locateWasmFile(path, prefix, wasmBaseUrl),
         print: (text: string) => console.log(text),
         printErr: (text: string) => console.error(text),
         onRuntimeInitialized: () => {
             console.log('SolarSystem WASM initialized');
         },
+        onAbort: globalErrors.onAbort,
     },
     { ...progressCallbacks, onMusicDuck: (duck: number) => music.setDuck(duck) },
 );
@@ -298,7 +326,7 @@ async function loadModuleFactory(backend: GpuBackend): Promise<ModuleFactory> {
     }
     for (const { glue, label } of candidates) {
         try {
-            const url = new URL(glue, deployedBaseUrl).toString();
+            const url = new URL(glue, wasmBaseUrl).toString();
             const loaded = (await import(/* @vite-ignore */ url)) as { default: ModuleFactory };
             console.log(`[Wasm] loading the ${label} build (${glue})`);
             return loaded.default;
@@ -352,8 +380,17 @@ void startModule()
             const runtime = createSolarSystemRuntime(instance);
             runtimeForReload = runtime;
             exposeConsoleHelpers(runtime);
+            if (new URLSearchParams(window.location.search).get('crashtest') === '1') {
+                // Test hook (e2e/fatalErrors.spec.ts): a real abort from inside the Wasm.
+                window.__solarSystemCrashTest = { abort: () => runtime.debugAbort() };
+            }
             if (perfHudRequested(window.location.search)) {
                 installPerfHud(runtime);
+                const perf = window.__solarSystemPerf;
+                if (perf) {
+                    // Memory budgets and the soak test (web/scripts/soak.mjs). HEAPF32 is replaced on growth.
+                    perf.wasmMemoryBytes = () => instance.HEAPF32.buffer.byteLength;
+                }
             }
             if (import.meta.env.DEV) {
                 void import('./shaderReload').then(({ installShaderReload }) =>

@@ -18,6 +18,8 @@ export type AssetFetcher = (url: string) => Promise<AssetFetchResult>;
 export interface AssetFetcherOptions {
     /** Runtime asset base (VITE_ASSET_BASE or the deployed base). Versions the cache name. */
     assetBase: string;
+    /** The build this page is (assetCacheRelease). Versions the cache name: a new deploy starts with an empty cache. */
+    release: string;
     /** Page URL that relative asset URLs resolve against. */
     baseHref: string;
     /** `undefined` where the Cache API does not exist (insecure origin, some embedded views). */
@@ -29,17 +31,32 @@ export interface AssetFetcherOptions {
 const CACHE_PREFIX = 'solarsystem-assets:';
 
 /**
- * One cache per asset base: a deploy that moves textures to a new base URL (a versioned CDN
- * path) starts clean instead of pinning the old ones, and the old cache is deleted.
+ * One cache per release and asset base. A hit is served without asking the server, so a file
+ * replaced at the same URL (a real texture over a placeholder, a re-baked one) would otherwise stay
+ * old for every returning visitor. Each deploy is a new release, so it starts with an empty cache, and
+ * the caches of other releases and bases are deleted. A miss revalidates with the server
+ * (`cache: 'no-cache'`), so the browser's HTTP cache cannot hand back the old bytes either.
  */
-export function assetCacheName(assetBase: string, baseHref: string): string {
+export function assetCacheName(assetBase: string, baseHref: string, release: string): string {
     let base = assetBase;
     try {
         base = new URL(assetBase, baseHref).href;
     } catch {
         // Keep the raw string: a name only has to be stable.
     }
-    return `${CACHE_PREFIX}${base.endsWith('/') ? base : `${base}/`}`;
+    return `${CACHE_PREFIX}${release}:${base.endsWith('/') ? base : `${base}/`}`;
+}
+
+/**
+ * The release a cache belongs to: the commit of a clean build. A build that is not one commit
+ * (`<sha>+dirty`, or `unknown` without git) adds its build time, so two such builds never share a cache.
+ */
+export function assetCacheRelease(buildSha: string | undefined, buildTime: string | undefined): string {
+    const sha = (buildSha ?? '').trim();
+    if (/^[0-9a-f]{40}$/.test(sha)) {
+        return sha;
+    }
+    return `${sha === '' ? 'unknown' : sha}@${(buildTime ?? '').trim() || 'untimed'}`;
 }
 
 /**
@@ -62,9 +79,11 @@ export function isCacheableAsset(response: Pick<Response, 'ok' | 'status' | 'hea
 
 export function createAssetFetcher(options: AssetFetcherOptions): AssetFetcher {
     const log = options.log ?? (() => {});
-    const name = assetCacheName(options.assetBase, options.baseHref);
+    const name = assetCacheName(options.assetBase, options.baseHref, options.release);
     const cacheStorage = options.caches;
     let cachePromise: Promise<Cache | null> | null = null;
+    // Set after a write fails (storage quota, private mode): later downloads stop trying to store.
+    let storeFailed = false;
 
     const openCache = (): Promise<Cache | null> => {
         if (!cacheStorage) return Promise.resolve(null);
@@ -111,14 +130,15 @@ export function createAssetFetcher(options: AssetFetcherOptions): AssetFetcher {
         let response: Response;
         let body: Uint8Array<ArrayBuffer>;
         try {
-            response = await options.fetch(key);
+            // Revalidate: a texture replaced at the same URL must not come back from the HTTP cache.
+            response = await options.fetch(key, { cache: 'no-cache' });
             if (!response.ok) return response.status;
             body = new Uint8Array(await response.arrayBuffer());
         } catch {
             return 0;
         }
 
-        if (cache && isCacheableAsset(response, body.byteLength)) {
+        if (cache && !storeFailed && isCacheableAsset(response, body.byteLength)) {
             try {
                 // A fresh Response over the bytes we already hold: the stored entry is exactly
                 // what is handed to MEMFS, and nothing is left to be cut short mid-write.
@@ -130,7 +150,8 @@ export function createAssetFetcher(options: AssetFetcherOptions): AssetFetcher {
                     }),
                 );
             } catch (error) {
-                log(`[AssetCache] could not store ${key}: ${String(error)}`); // quota, private mode
+                storeFailed = true;
+                log(`[AssetCache] could not store ${key}: ${String(error)}; not storing further downloads`); // quota, private mode
             }
         }
         return body;

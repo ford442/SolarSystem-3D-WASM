@@ -12,4 +12,6 @@ interface ImportMetaEnv {
     readonly VITE_BUILD_SHA?: string;
     /** ISO 8601 UTC time of that build. */
     readonly VITE_BUILD_TIME?: string;
+    /** Folder under `<base>wasm/` holding this build's binaries (vite.wasmRelease.ts); '' or unset in dev. */
+    readonly VITE_WASM_RELEASE?: string;
 }

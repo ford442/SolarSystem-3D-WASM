@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <glm/glm.hpp>
 #include <string>
 
@@ -634,6 +635,11 @@ extern "C" {
     }
     EMSCRIPTEN_KEEPALIVE int ReloadShaders() {
         return Shader::ReloadChanged();
+    }
+    // Test hook (web/e2e/fatalErrors.spec.ts): a real Wasm abort, the path an out-of-memory
+    // std::bad_alloc or a failed check takes, so the page's fatal panel can be checked against it.
+    EMSCRIPTEN_KEEPALIVE void DebugAbort() {
+        std::abort();
     }
 }
 

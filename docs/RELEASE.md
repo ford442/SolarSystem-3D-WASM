@@ -143,6 +143,66 @@ screenshots at 1366×768 and 390×844, against the template in the step issue.
   on the server): check `verify-deployment.mjs` output and the atmosphere halo against the planet limb after deploying.
 - The on-screen font is Liberation Sans (OFL), not Arial. Credits and licences: [CREDITS.md](CREDITS.md).
 
+## Performance and edge-case hardening (step 4, #190)
+
+### Caching and versioned URLs
+
+- **Binaries are versioned.** `build-web.sh` still copies `SolarSystem.wasm`, `.data` and `SolarSystem-mt.js/.wasm` into
+  `web/public/`, but `vite build` moves them into `dist/wasm/<release>/`, where `<release>` is a hash of their bytes
+  (`web/vite.wasmRelease.ts`), and writes `.br` and `.gz` beside each. `version.json` names it (`wasmRelease`), and the
+  page resolves every binary there (`wasmBinaryBase` in `wasmVariant.ts`). The bundled glue is inside Vite's hashed
+  `assets/index-*.js`, so new HTML can only ever load new JS and the new `.wasm`. The names inside the folder are
+  unchanged because the threaded glue starts its workers from `new URL("SolarSystem-mt.js", import.meta.url)`.
+  `npm run dev` has no release folder. Old `wasm/<release>/` folders on the server are harmless; `deploy.py` never
+  deletes, so prune them by hand once no page can still be open on them.
+- **Server rules** are `web/public/.htaccess` (Apache 2.4, needs `AllowOverride FileInfo Indexes` or `All`):
+  `no-cache` for everything unversioned (HTML, `version.json`, `resource/`: an unchanged file costs a 304),
+  `public, max-age=31536000, immutable` only for `assets/<name>-<hash>.*` and `wasm/<release>/`; the precompressed
+  `.br`/`.gz` when the browser accepts them (`RemoveType .br .gz`, or Debian's `application/x-gzip` replaces the
+  type and the worker script is refused); `ErrorDocument 404 default` (a real 404, not the host's 302); and no
+  COEP/COOP on data responses (scripts keep them: the threaded glue is also a worker script). It was checked against
+  a local Apache 2.4.58 with the live host's global COEP, `ExpiresDefault` and off-site `ErrorDocument` rules.
+  Another server needs the same rules in its own form.
+- **The texture cache is per release.** `assetCache.ts` names its Cache API store after the build's commit
+  (`assetCacheRelease`), so a deploy starts every returning visitor with an empty store and the old one is deleted. A
+  miss is fetched with `cache: 'no-cache'`, so the HTTP cache cannot hand back a file replaced at the same URL either.
+  A failed write (quota, private mode) stops further writes; downloads carry on.
+- `verify-deployment.mjs` checks all of this on a deployment ("delivery": revalidation on HTML and `version.json`,
+  `immutable` + compression on every binary, no COEP on data, a 404 for a missing path).
+
+### Failures after start-up
+
+`globalErrors.ts` turns what used to be a frozen or silently broken page into the fatal panel: `Module.onAbort` (an
+out-of-memory `std::bad_alloc`, a failed check, a trap) shows "The simulation stopped" or "Out of memory" with Reload
+only, into the view the page had; an uncaught error or unhandled rejection shows "Something went wrong" with Continue
+and Reload. Cross-origin "Script error." events and the ResizeObserver notice are ignored. `?crashtest=1` exposes
+`window.__solarSystemCrashTest.abort()` (the `DebugAbort` export), which `e2e/fatalErrors.spec.ts` uses.
+
+### Texture limits
+
+- At run time the web build never uploads a texture larger than 8192 px, or 4096 px on a phone
+  (`kWebTextureSizeCap` / `kMobileTextureSizeCap`, `src/assets/TextureDecode.h`). A map with a mip chain starts at
+  the first level that fits (logged as `[Texture] … uploading from mip level N`); one without a chain that is too
+  large is still rejected, and the body keeps its lower tier. Native is uncapped (goldens unchanged).
+- `scripts/check-texture-limits.mjs` reads only the headers and fails a texture over the cap (`textures_mid/` at
+  4096) or without a mip chain down to 4 px: `--dir <tree>` before uploading, `--url <app url>` for a deployment.
+  `scripts/generate_web_textures.py` writes such a tree (BC3, 8192 cap, full chain); `convert_textures_ktx2.py`
+  makes the KTX2 packs, which a deployment announces with `VITE_TEXTURE_PACKS`.
+- Node's `fetch` ignores `HTTPS_PROXY`: behind a proxy run these scripts with `NODE_USE_ENV_PROXY=1`.
+
+### Budgets and the soak test
+
+- **Size (CI):** `check-bundle-size.mjs` also gates `budgets.firstLoadCompressedBytes` in `bundle-size-baseline.json`:
+  index.html and the app JS and CSS as gzip (mod_deflate compresses them on the fly), plus the larger `.wasm`,
+  the `.data` and the threaded glue as their precompressed `.br`.
+- **Run time (agreed in #190, measured on named hardware):** desktop Full median 60 fps; mid-range phone Low 30 fps;
+  interactive in under 10 s on a cold 25 Mbit/s connection; peak memory under 700 MB desktop and 450 MB mobile.
+  With `?perf=1`, `window.__solarSystemPerf.latest()` gives frame stats and `wasmMemoryBytes()` the Wasm heap.
+- **Soak:** `node web/scripts/soak.mjs <app url> --minutes 30 --quality full --out soak.json` jumps to every star
+  system and focuses every Sol planet until time is up, sampling every 10 s. It fails on the fatal panel, a page or
+  console error, a context loss, or memory whose last quarter is more than 10 % above its peak during the first tour.
+  Headless Chromium renders with SwiftShader: use its memory and error results, not its frame times.
+
 ## Known gaps (as found on 2026-12-07)
 
 - **The core models are not in git.** `phobos.obj`, `deimos.obj`, `saturn_ring.obj` and `uranus_ring.obj` exist only on the

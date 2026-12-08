@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { assetCacheEnabled, assetCacheName, createAssetFetcher, isCacheableAsset } from './assetCache.js';
+import {
+    assetCacheEnabled,
+    assetCacheName,
+    assetCacheRelease,
+    createAssetFetcher,
+    isCacheableAsset,
+} from './assetCache.js';
 
 class FakeCacheStorage {
     readonly stores = new Map<string, Map<string, Response>>();
@@ -18,16 +24,19 @@ class FakeCacheStorage {
 }
 
 const BASE = 'https://example.test/app/';
+const RELEASE = 'a'.repeat(40);
 const bytes = (...values: number[]) => new Uint8Array(values);
 
 function setup(
     fetchImpl: typeof fetch,
     caches: FakeCacheStorage | undefined = new FakeCacheStorage(),
     assetBase = BASE,
+    release = RELEASE,
 ) {
     const fetchSpy = vi.fn(fetchImpl);
     const fetcher = createAssetFetcher({
         assetBase,
+        release,
         baseHref: BASE,
         caches: caches,
         fetch: fetchSpy,
@@ -107,15 +116,51 @@ describe('createAssetFetcher', () => {
 
     it("versions the cache by asset base and deletes the other bases' caches", async () => {
         const caches = new FakeCacheStorage();
-        caches.stores.set(assetCacheName('https://old.test/v1/', BASE), new Map());
+        caches.stores.set(assetCacheName('https://old.test/v1/', BASE, RELEASE), new Map());
         caches.stores.set('unrelated', new Map());
         const { fetcher } = setup(ok(bytes(1)), caches);
         await fetcher(`${BASE}a.dds`);
         await new Promise((resolve) => setTimeout(resolve, 0));
 
-        expect([...caches.stores.keys()].sort()).toEqual([assetCacheName(BASE, BASE), 'unrelated'].sort());
-        expect(assetCacheName('https://old.test/v1', BASE)).toBe(assetCacheName('https://old.test/v1/', BASE));
-        expect(assetCacheName('https://old.test/v1/', BASE)).not.toBe(assetCacheName('https://new.test/v2/', BASE));
+        expect([...caches.stores.keys()].sort()).toEqual([assetCacheName(BASE, BASE, RELEASE), 'unrelated'].sort());
+        expect(assetCacheName('https://old.test/v1', BASE, RELEASE)).toBe(
+            assetCacheName('https://old.test/v1/', BASE, RELEASE),
+        );
+        expect(assetCacheName('https://old.test/v1/', BASE, RELEASE)).not.toBe(
+            assetCacheName('https://new.test/v2/', BASE, RELEASE),
+        );
+    });
+
+    it('starts a new release with an empty cache: a file replaced at the same URL is fetched again', async () => {
+        const caches = new FakeCacheStorage();
+        const url = `${BASE}resource/textures/Earth_Diffuse.dds`;
+        const first = setup(ok(bytes(1)), caches, BASE, 'b'.repeat(40));
+        expect(await first.fetcher(url)).toEqual(bytes(1));
+
+        // The next deploy replaced the texture at the same URL.
+        const second = setup(ok(bytes(2, 2)), caches, BASE, 'c'.repeat(40));
+        expect(await second.fetcher(url)).toEqual(bytes(2, 2));
+        expect(second.fetchSpy).toHaveBeenCalledTimes(1);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect([...caches.stores.keys()]).toEqual([assetCacheName(BASE, BASE, 'c'.repeat(40))]);
+    });
+
+    it('revalidates a miss with the server instead of trusting the HTTP cache', async () => {
+        const { fetcher, fetchSpy } = setup(ok(bytes(1)));
+        await fetcher(`${BASE}a.dds`);
+        expect(fetchSpy).toHaveBeenCalledWith(`${BASE}a.dds`, { cache: 'no-cache' });
+    });
+
+    it('stops storing after a write fails (quota, private mode) but keeps downloading', async () => {
+        const caches = new FakeCacheStorage();
+        const put = vi.fn(async () => {
+            throw new DOMException('full', 'QuotaExceededError');
+        });
+        caches.open.mockImplementation(async () => ({ match: async () => undefined, put }) as unknown as Cache);
+        const { fetcher } = setup(ok(bytes(4)), caches);
+        expect(await fetcher(`${BASE}a.dds`)).toEqual(bytes(4));
+        expect(await fetcher(`${BASE}b.dds`)).toEqual(bytes(4));
+        expect(put).toHaveBeenCalledTimes(1);
     });
 
     it('still downloads when the Cache API is missing or throws', async () => {
@@ -126,6 +171,16 @@ describe('createAssetFetcher', () => {
         broken.open.mockRejectedValue(new Error('SecurityError'));
         const { fetcher } = setup(ok(bytes(6)), broken);
         expect(await fetcher(`${BASE}a.dds`)).toEqual(bytes(6));
+    });
+});
+
+describe('assetCacheRelease', () => {
+    it('is the commit of a clean build, and adds the build time otherwise', () => {
+        const sha = 'd'.repeat(40);
+        expect(assetCacheRelease(sha, '2026-12-08T00:00:00.000Z')).toBe(sha);
+        expect(assetCacheRelease(`${sha}+dirty`, 't1')).toBe(`${sha}+dirty@t1`);
+        expect(assetCacheRelease('unknown', 't2')).toBe('unknown@t2');
+        expect(assetCacheRelease(undefined, undefined)).toBe('unknown@untimed');
     });
 });
 

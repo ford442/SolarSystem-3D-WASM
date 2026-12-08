@@ -558,6 +558,11 @@ export interface SolarSystemCwrap {
     returnType: 'number',
     argTypes: [],
   ): () => number;
+  (
+    ident: 'DebugAbort',
+    returnType: null,
+    argTypes: [],
+  ): () => void;
   // END GENERATED CWARP OVERLOADS
 }
 
@@ -584,6 +589,8 @@ export interface SolarSystemModuleConfig {
   print?: (text: string) => void;
   printErr?: (text: string) => void;
   onRuntimeInitialized?: () => void;
+  /** Emscripten calls it when the runtime aborts (out of memory, a failed check), before it throws (globalErrors.ts). */
+  onAbort?: (what: unknown) => void;
   /** C++ → JS callbacks registered on Module before runtime init. */
   /** `failed` (core resources that failed, already counted in `loaded`) is omitted by streaming progress. */
   updateLoadingProgress?: (loaded: number, total: number, failed?: number) => void;
@@ -748,6 +755,7 @@ export interface SolarSystemModule {
   _EndCapture: () => void;
   _GetShaderSourceFiles: () => number;
   _ReloadShaders: () => number;
+  _DebugAbort: () => void;
   // END GENERATED MODULE EXPORTS
 }
 
@@ -793,6 +801,10 @@ declare global {
     /** Dev server only (shaderReload.ts): rebuild the programs whose shader files changed. */
     __solarSystem?: {
       reloadShaders?: () => Promise<number>;
+    };
+    /** `?crashtest=1` only (web/e2e/fatalErrors.spec.ts): abort the Wasm runtime on purpose. */
+    __solarSystemCrashTest?: {
+      abort: () => void;
     };
     /** Runtime asset base URL for WebResourceFetcher. */
     __solarSystemAssetBase?: string;
