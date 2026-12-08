@@ -39,6 +39,9 @@ test.describe('desktop flows', () => {
         await expect(page.locator('#planet-info-title')).toHaveText('Jupiter');
         await expect(page.locator('#explorer-body-list [data-planet-index="5"]')).toHaveClass(/is-selected/);
 
+        // Hold the clock still, or the epoch moves on while the test reads it back.
+        await page.locator('#simulation-paused').check();
+
         // Set a date: the epoch reaches C++ and comes back out in the shareable link.
         await page.locator('#simulation-date').fill('2017-08-21');
         await page.locator('#simulation-date-set').click();
@@ -132,7 +135,7 @@ test.describe('desktop flows', () => {
         });
         expect(painted).toBe(true);
         await page.locator('#flight-porkchop').click();
-        await expect(page.locator('#flight-status')).toContainText('Planned:');
+        // The status line goes on to report the live flight state, so the plan shows in the report and the button.
         await expect(page.locator('#flight-report')).toContainText('Total Δv');
         await expect(page.locator('#flight-launch')).toBeEnabled();
         await page.locator('#flight-launch').click();
@@ -165,6 +168,9 @@ test.describe('desktop flows', () => {
         await page.locator('#timeline-open').click();
         await expect(page.locator('#timeline-panel')).toBeVisible();
         await expect(page.locator('#timeline-select option')).not.toHaveCount(0);
+        // The editor opens on an empty "My timeline"; pick a shipped one to have something to play.
+        await page.locator('#timeline-select').selectOption({ index: 0 });
+        await expect(page.locator('#timeline-play')).toBeEnabled({ timeout: 30_000 });
         await page.locator('#timeline-play').click();
         await expect(page.locator('#timeline-play')).toHaveText(/Pause|Playing/i);
         await page.locator('#timeline-stop').click();
@@ -247,9 +253,13 @@ test.describe('touch viewport (390x844)', () => {
         // The page itself never scrolls sideways.
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         expect(overflow).toBeLessThanOrEqual(0);
-        // Panels open by touch and the on-demand docks are closed.
+        // Panels open by touch and the on-demand docks are closed. Touch devices start with the explorer
+        // collapsed, and the toggle must say so.
         await expect(page.locator('#flight-panel')).toBeHidden();
         await expect(page.locator('#timeline-panel')).toBeHidden();
+        await expect(page.locator('#explorer-toggle')).toHaveAttribute('aria-expanded', 'false');
+        await page.locator('#explorer-toggle').tap();
+        await expect(page.locator('#explorer-toggle')).toHaveAttribute('aria-expanded', 'true');
         await page.locator('#explorer-toggle').tap();
         await expect(page.locator('#explorer-toggle')).toHaveAttribute('aria-expanded', 'false');
         await page.locator('#explorer-toggle').tap();
@@ -308,8 +318,8 @@ test.describe('when the platform cannot run the app', () => {
             { optional: true },
         );
         strict.expect(
-            /Failed to initialize SolarSystem WASM/,
-            'the module rejects when its Wasm is missing',
+            /wasm streaming compile failed|falling back to ArrayBuffer|failed to asynchronously prepare wasm|Aborted\(/,
+            'Emscripten reports the missing Wasm through these console errors before it rejects',
             'console-error',
         );
         await page.route(/SolarSystem(-mt)?\.wasm$/, (route) => route.abort('failed'));

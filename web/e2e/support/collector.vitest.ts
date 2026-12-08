@@ -22,7 +22,11 @@ const response = (url: string, status: number, contentType: string, resourceType
     headers: () => ({ 'content-type': contentType }),
     request: () => request(url, resourceType),
 });
-const message = (type: string, text: string) => ({ type: () => type, text: () => text });
+const message = (type: string, text: string, url = '') => ({
+    type: () => type,
+    text: () => text,
+    location: () => ({ url }),
+});
 
 describe('strict collector', () => {
     it('is silent for a clean run', () => {
@@ -88,5 +92,17 @@ describe('strict collector', () => {
         const other = attachCollector(second.page);
         other.expect(/WebGL2/, 'claimed but never provoked', 'console-error');
         expect(other.findings()[0]?.text).toContain('expected but never seen');
+    });
+
+    it("names the URL on Chromium's anonymous 'Failed to load resource' error", () => {
+        const { page, emit } = fakePage();
+        const collector = attachCollector(page);
+        emit(
+            'console',
+            message('error', 'Failed to load resource: the server responded with a status of 404', 'http://h/a.json'),
+        );
+        expect(collector.findings().map((finding) => finding.text)).toEqual([
+            'Failed to load resource: the server responded with a status of 404 (http://h/a.json)',
+        ]);
     });
 });

@@ -1110,6 +1110,18 @@ body.capturing #canvas {
         max-height: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     }
 
+    /* Two 300 px panels cannot sit side by side on a phone: collapsed they share the width (no overlapping
+       headers), and whichever is open is above the other. */
+    .explorer-panel.is-collapsed,
+    .settings-panel.is-collapsed {
+        width: calc(50vw - 12px);
+    }
+
+    .explorer-panel:not(.is-collapsed),
+    .settings-panel:not(.is-collapsed) {
+        z-index: 901;
+    }
+
     .timeline-panel {
         bottom: max(8px, env(safe-area-inset-bottom));
         width: calc(100vw - 16px);

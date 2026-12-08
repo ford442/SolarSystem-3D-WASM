@@ -9,6 +9,21 @@ export const test = base.extend<{ strict: StrictCollector }>({
     strict: [
         async ({ page }, use, testInfo) => {
             const collector = attachCollector(page);
+            if (testInfo.project.metadata.isolated !== null) {
+                // The local previews serve the committed fixtures only. The streamed sky catalogues are deploy
+                // artifacts (scripts/bake-small-bodies.py, bake-gaia-tiles.py, bake-terrain-tiles.py) and the app's
+                // supported answer to their absence is "no catalogue deployed; the belt stays procedural / the base
+                // layer only / the sphere stays smooth".
+                // Live mode (no isolation metadata) gets no such exception: a deployment is expected to carry them.
+                for (const kind of ['http-status', 'console-error'] as const) {
+                    collector.expect(
+                        /resource\/(?:smallbodies\/index|stars\/index|terrain\/[^/]+\/tileset)\.json/,
+                        'the CI preview ships no streamed sky catalogue or terrain tileset; the app falls back to its procedural belt, base star layer and smooth spheres',
+                        kind,
+                        { optional: true },
+                    );
+                }
+            }
             await use(collector);
             const warnings = collector.warnings();
             if (warnings.length > 0) {

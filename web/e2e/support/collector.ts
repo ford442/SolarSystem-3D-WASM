@@ -77,7 +77,10 @@ export function attachCollector(page: Page): StrictCollector {
         const text = message.text();
         logs.push(text);
         const type = message.type();
-        if (type === 'error') add('console-error', text);
+        // Chromium's own "Failed to load resource" line names no URL; the message location does.
+        const url = message.location().url;
+        if (type === 'error')
+            add('console-error', /^Failed to load resource/.test(text) && url ? `${text} (${url})` : text);
         else if (type === 'warning') warnings.push(text);
         if (ASSET_FALLBACK_LINES.some((pattern) => pattern.test(text)) && type !== 'error') {
             add('asset-fallback', text);

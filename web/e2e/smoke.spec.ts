@@ -176,8 +176,9 @@ test('Observe mode puts the camera on Earth, ignores movement, and restores Expl
     await expect(page.locator('#next-sky-event')).not.toHaveAttribute('hidden');
 
     // WASD / the touch joystick must not move the camera, and a pose set from JS is ignored.
-    const before = await page.evaluate(() => ({ ...(window.getObserveState?.() ?? {}) }));
+    // Mouse-look is always on over the canvas (the cursor moving in is a look), so settle the pointer first.
     await page.locator('#canvas').hover();
+    const before = await page.evaluate(() => ({ ...(window.getObserveState?.() ?? {}) }));
     await page.keyboard.down('w');
     await page.waitForTimeout(500);
     await page.keyboard.up('w');
@@ -220,7 +221,13 @@ test('Observe mode puts the camera on Earth, ignores movement, and restores Expl
 test('A lost WebGL context is rebuilt in place: no reload panel, same view, stars drawn again', async ({
     page,
     baseURL,
+    strict,
 }) => {
+    strict.expect(
+        /\[WebGL\] Context lost; pausing the main loop/,
+        'the test loses the context on purpose; the page logs it as an error',
+        'console-error',
+    );
     const consoleLogs: string[] = [];
     const pageErrors: string[] = [];
     page.on('console', (message) => consoleLogs.push(message.text()));
@@ -269,7 +276,11 @@ test('A lost WebGL context is rebuilt in place: no reload panel, same view, star
 test('Context is single-sampled (HDR resolves it) and a reload reads fetched assets from the Cache API', async ({
     page,
     baseURL,
+    strict,
 }) => {
+    strict.expect(/net::ERR_ABORTED/, 'the reload cancels downloads that are still in flight', 'request-failed', {
+        optional: true,
+    });
     const textureRequests: string[] = [];
     const consoleLogs: string[] = [];
     page.on('request', (request) => {
@@ -293,7 +304,8 @@ test('Context is single-sampled (HDR resolves it) and a reload reads fetched ass
     await expect
         .poll(() => consoleLogs.some((line) => line.includes('AA=FXAA in HDR tone-map')), { timeout: 15_000 })
         .toBe(true);
-    expect(textureRequests.length).toBeGreaterThan(0);
+    // The skybox is fetched once the module is up, not before the first frame.
+    await expect.poll(() => textureRequests.length, { timeout: 30_000 }).toBeGreaterThan(0);
     // Downloads are still landing after the module is up; reload only once the six skybox faces are stored.
     await expect
         .poll(

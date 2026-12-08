@@ -10,6 +10,9 @@ import type { Plugin } from 'vite';
 //     when dist/ has no copy. dist/ itself is never touched, so a fixture cannot be uploaded over a real asset.
 //  2. A request for a file that exists in neither place answers a real 404. `vite preview` otherwise answers
 //     it with 200 and index.html (the SPA fallback), which looks like a file to everything but a decoder.
+//  3. The full-resolution planet textures (resource/textures/*.dds, hundreds of MB) are only streamed once a body is
+//     focused at a high tier. They are answered with the 4x4 stand-in below, so the streaming path runs without the
+//     real files. Everything else still 404s; the low-resolution set in resource/textures_low/ is preloaded.
 // Pages, directories and the base URL itself are left to preview's normal handling.
 const MIME: Record<string, string> = {
     '.obj': 'text/plain; charset=utf-8',
@@ -48,8 +51,12 @@ export function testFixturesPlugin(fixtureRoot: string, committedModels: string)
                     next();
                     return;
                 }
+                const standIn = /^resource\/textures\/[^/]+\.dds$/.test(relative)
+                    ? [resolve(fixtureRoot, 'resource/textures_low/Star_Spectrum_Low.dds')]
+                    : [];
                 const candidates = [
                     resolve(fixtureRoot, relative),
+                    ...standIn,
                     ...(relative.startsWith('resource/models/')
                         ? [resolve(committedModels, relative.slice('resource/models/'.length))]
                         : []),
