@@ -64,6 +64,11 @@ export interface GlobalErrorOptions {
     reloadUrl: () => string;
     /** Called once when the runtime aborts (stop music, timers). */
     onRuntimeStopped?: () => void;
+    /**
+     * False until the module's start-up promise has resolved. An abort before then also rejects that
+     * promise, and bootstrap.ts's "failed to start" panel reports it, so onAbort leaves it alone.
+     */
+    started?: () => boolean;
     log?: (message: string, detail?: unknown) => void;
 }
 
@@ -140,6 +145,9 @@ export function installGlobalErrorHandling(options: GlobalErrorOptions): GlobalE
 
     return {
         onAbort: (what: unknown) => {
+            if (options.started && !options.started()) {
+                return;
+            }
             const failure = describeFailure(what);
             runtimeStopped({ ...failure, wasm: true });
         },

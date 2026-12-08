@@ -60,6 +60,27 @@ describe('installGlobalErrorHandling', () => {
         expect(panels[0].reloadUrl?.()).toBe('https://example.test/?planet=earth');
     });
 
+    it('leaves an abort during start-up to the start-up panel', () => {
+        const listeners = new Map<string, (event: unknown) => void>();
+        const panels: FatalPanelOptions[] = [];
+        let started = false;
+        const handling = installGlobalErrorHandling({
+            target: {
+                addEventListener: (name: string, listener: (event: unknown) => void) => listeners.set(name, listener),
+            },
+            show: (options) => panels.push(options),
+            reloadUrl: () => '',
+            started: () => started,
+            log: () => {},
+        });
+        handling.onAbort('both async and sync fetching of the wasm failed');
+        expect(panels).toEqual([]);
+        expect(handling.stopped).toBe(false);
+        started = true;
+        handling.onAbort('OOM');
+        expect(panels.map((panel) => panel.title)).toEqual(['Out of memory']);
+    });
+
     it('names out-of-memory and suggests a lower preset', () => {
         const { handling, panels } = setup();
         handling.onAbort('OOM');

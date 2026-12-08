@@ -234,6 +234,7 @@ const globalErrors = installGlobalErrorHandling({
     },
     reloadUrl: currentViewUrl,
     onRuntimeStopped: () => music.setMuted(true),
+    started: () => moduleInstance !== null,
 });
 
 type MainLoopControls = Pick<SolarSystemModule, 'pauseMainLoop' | 'resumeMainLoop'>;
