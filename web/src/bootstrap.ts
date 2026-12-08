@@ -390,9 +390,11 @@ void startModule()
                 // The class alone leaves the toggle claiming aria-expanded="true" with a "−" icon, so the first tap
                 // appears to do nothing: keep them in step.
                 explorerPanel.classList.add('is-collapsed');
-                explorerPanel.querySelector('#explorer-toggle')?.setAttribute('aria-expanded', 'false');
-                const icon = explorerPanel.querySelector('.explorer-toggle-icon');
-                if (icon) icon.textContent = '+';
+                queryRequiredIn(explorerPanel, '#explorer-toggle', HTMLButtonElement).setAttribute(
+                    'aria-expanded',
+                    'false',
+                );
+                queryRequiredIn(explorerPanel, '.explorer-toggle-icon', HTMLElement).textContent = '+';
             }
 
             initTouchControls({

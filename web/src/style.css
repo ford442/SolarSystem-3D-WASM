@@ -1122,6 +1122,12 @@ body.capturing #canvas {
         z-index: 901;
     }
 
+    /* An open dock stays reachable above an expanded side panel. */
+    .timeline-panel,
+    .flight-panel {
+        z-index: 902;
+    }
+
     .timeline-panel {
         bottom: max(8px, env(safe-area-inset-bottom));
         width: calc(100vw - 16px);
