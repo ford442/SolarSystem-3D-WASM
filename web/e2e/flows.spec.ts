@@ -49,17 +49,20 @@ test.describe('desktop flows', () => {
         expect(link.searchParams.get('date')).toBe('2017-08-21');
 
         // A bad date is refused without touching the epoch.
-        await page.locator('#simulation-date').fill('not-a-date');
+        await page.locator('#simulation-date').fill('');
         await page.locator('#simulation-date-set').click();
         await expect(page.locator('#settings-status')).toHaveText('Invalid date');
 
         // Jump to the next sky event the chip offers: the date field moves.
         await page.locator('#simulation-date').fill('2017-08-21');
         await page.locator('#simulation-date-set').click();
-        const before = await page.locator('#simulation-date').inputValue();
+        // The event can fall on the same UTC calendar day, so compare the epoch, not the date field.
+        const epochBefore = Number((await copiedLink(page)).searchParams.get('jd'));
         await expect(page.locator('#next-sky-event')).not.toHaveAttribute('hidden');
         await page.locator('#next-sky-event-jump').click();
-        await expect(page.locator('#simulation-date')).not.toHaveValue(before);
+        await expect
+            .poll(async () => Number((await copiedLink(page)).searchParams.get('jd')), { timeout: 10_000 })
+            .not.toBeCloseTo(epochBefore, 3);
 
         // "Now" returns to today's UTC date.
         await page.locator('#simulation-date-now').click();
@@ -70,11 +73,18 @@ test.describe('desktop flows', () => {
             ['0', "atmosphere=O'Neil"],
             ['2', 'atmosphere=LUT 16 steps'],
         ] as const) {
+            const linesBefore = logs.length; // the start-up tier line already says LUT 16 steps on Full
             await page.locator('#quality-preset').selectOption(value);
             await expect
-                .poll(() => logs.some((line) => line.includes('[Quality] Active tier') && line.includes(atmosphere)), {
-                    timeout: 10_000,
-                })
+                .poll(
+                    () =>
+                        logs
+                            .slice(linesBefore)
+                            .some((line) => line.includes('[Quality] Active tier') && line.includes(atmosphere)),
+                    {
+                        timeout: 10_000,
+                    },
+                )
                 .toBe(true);
         }
     });
@@ -291,6 +301,12 @@ test.describe('when the platform cannot run the app', () => {
         strict,
     }) => {
         strict.expect(/SolarSystem(-mt)?\.wasm/, 'the route aborts the Wasm download on purpose', 'request-failed');
+        strict.expect(
+            /Failed to load resource: net::ERR_FAILED/,
+            'Chromium reports the aborted Wasm request as a console error (not every build path logs it)',
+            'console-error',
+            { optional: true },
+        );
         strict.expect(
             /Failed to initialize SolarSystem WASM/,
             'the module rejects when its Wasm is missing',

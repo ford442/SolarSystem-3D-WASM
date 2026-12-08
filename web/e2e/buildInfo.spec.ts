@@ -31,7 +31,8 @@ test('the [Build] line matches version.json (and the commit that was meant to sh
     await page.goto(pageBase.toString(), { waitUntil: 'domcontentloaded' });
     await expect.poll(() => logs.some((line) => line.startsWith('[Build] ')), { timeout: 15_000 }).toBe(true);
     const line = logs.find((entry) => entry.startsWith('[Build] '));
-    expect(line).toContain(`[Build] ${version.sha}`);
-    expect(line).toContain(`built ${version.time}`);
-    expect(line).toContain(`base=${version.base}`);
+    // The whole line, `+dirty` included: a dirty bundle must not pass for the clean version.json beside it.
+    expect(line).toBe(
+        `[Build] ${version.sha}${version.dirty ? '+dirty' : ''} built ${version.time} base=${version.base}`,
+    );
 });

@@ -66,8 +66,9 @@ def obj_ring(name: str, inner: float, outer: float, segments: int = 64) -> bytes
     lines += [f"vt {u:.6f} {v:.6f}" for u, v in vts]
     for j in range(segments):
         a = 2 * j + 1  # inner at j, outer at j (a+1), inner at j+1 (a+2), outer at j+1 (a+3)
-        lines.append(f"f {a}/{a}/1 {a + 1}/{a + 1}/1 {a + 2}/{a + 2}/1")
-        lines.append(f"f {a + 2}/{a + 2}/1 {a + 1}/{a + 1}/1 {a + 3}/{a + 3}/1")
+        # Counter-clockwise seen from +Y, to face the +Y normal (the ring pass culls back faces).
+        lines.append(f"f {a}/{a}/1 {a + 2}/{a + 2}/1 {a + 1}/{a + 1}/1")
+        lines.append(f"f {a + 2}/{a + 2}/1 {a + 3}/{a + 3}/1 {a + 1}/{a + 1}/1")
     return ("\n".join(lines) + "\n").encode()
 
 

@@ -29,6 +29,7 @@ describe('strict collector', () => {
         const { page, emit } = fakePage();
         const collector = attachCollector(page);
         emit('console', message('log', '[Quality] Active tier'));
+        emit('console', message('log', '[Audio] Now playing: Stellardrone - Mars.mp3'));
         emit('console', message('warning', 'a warning is reported, not failed on'));
         emit('response', response('http://x/solar-system/resource/models/sphere.obj', 200, 'text/plain'));
         emit('response', response('http://x/solar-system/', 200, 'text/html', 'document'));
@@ -65,7 +66,11 @@ describe('strict collector', () => {
     it('fails on a fallback-texture line whatever its console level', () => {
         const { page, emit } = fakePage();
         const collector = attachCollector(page);
-        for (const text of ['[Texture] Created 4x4 fallback texture', '[Texture] Warning: x', 'foo not a DDS file']) {
+        for (const text of [
+            '[Texture] Created 4x4 fallback texture',
+            '[Audio] Missing track (skipped): x',
+            'foo not a DDS file',
+        ]) {
             emit('console', message('log', text));
         }
         expect(collector.findings().map((f) => f.kind)).toEqual(['asset-fallback', 'asset-fallback', 'asset-fallback']);

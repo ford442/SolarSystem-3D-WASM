@@ -43,7 +43,7 @@ const webServer: PlaywrightTestConfig['webServer'] = liveURL
                         timeout: 30_000,
                     },
                 ]),
-          ...(process.env.SMOKE_TEST_URL_SINGLE || process.env.SMOKE_TEST_URL
+          ...(process.env.SMOKE_TEST_URL_SINGLE
               ? []
               : [
                     {

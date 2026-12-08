@@ -25,6 +25,8 @@ export interface Exception {
     pattern: RegExp;
     /** Why this is expected. Required: an exception without a reason is a hidden failure. */
     reason: string;
+    /** Tolerated when seen, but not required to happen. */
+    optional?: boolean;
 }
 
 /**
@@ -41,14 +43,17 @@ const ASSET_FALLBACK_LINES: readonly RegExp[] = [
     /not a DDS file/i,
     /\[Texture\] Warning/i,
     /compressed textures are not supported/i,
-    /\[Audio\]/i,
+    /\[Audio\] (?:Missing track|No playable tracks)/i, // not `Now playing`, which is the healthy path
     /Failed to load resource/i,
     /Failed to initialize planet explorer/i,
 ];
 
 export interface StrictCollector {
-    /** Expect (and require) a finding that this one test provokes on purpose. */
-    expect(pattern: RegExp, reason: string, kind?: FindingKind): void;
+    /**
+     * Claim a finding that this one test provokes on purpose. It must happen, unless `optional` (a browser-version
+     * dependent message): then it is only tolerated.
+     */
+    expect(pattern: RegExp, reason: string, kind?: FindingKind, options?: { optional?: boolean }): void;
     findings(): Finding[];
     /** Console warnings seen (reported, not failed on). */
     warnings(): string[];
@@ -99,9 +104,9 @@ export function attachCollector(page: Page): StrictCollector {
         (exception.kind === undefined || exception.kind === finding.kind) && exception.pattern.test(finding.text);
 
     return {
-        expect(pattern, reason, kind) {
+        expect(pattern, reason, kind, options) {
             if (reason.trim() === '') throw new Error('strict.expect needs a reason');
-            expected.push({ pattern, reason, kind });
+            expected.push({ pattern, reason, kind, optional: options?.optional });
         },
         findings() {
             const unexpected: Finding[] = [];
@@ -116,7 +121,7 @@ export function attachCollector(page: Page): StrictCollector {
             }
             // An exception a test asked for must really happen, or it stops guarding anything.
             for (const exception of expected) {
-                if (!seen.has(exception)) {
+                if (!exception.optional && !seen.has(exception)) {
                     unexpected.push({
                         kind: exception.kind ?? 'console-error',
                         text: `expected but never seen: ${String(exception.pattern)} (${exception.reason})`,
