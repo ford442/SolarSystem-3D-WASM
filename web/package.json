@@ -29,7 +29,8 @@
     "generate:texture-units:check": "node ../scripts/generate-texture-units.mjs --check",
     "generate:cme-list": "node ../scripts/generate-cme-list.mjs",
     "generate:cme-list:check": "node ../scripts/generate-cme-list.mjs --check",
-    "prebuild": "npm run generate:planet-metadata"
+    "prebuild": "npm run generate:planet-metadata",
+    "test:smoke:live": "playwright test --project=live"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

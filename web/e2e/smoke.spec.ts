@@ -1,27 +1,7 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/strict';
 
-const allowedConsoleErrorPatterns = [
-    /Failed to initialize planet explorer/i,
-    /Failed to load resource\/textures_low\//i,
-    /not a DDS file/i,
-    /\[Audio\]/i,
-    /\[Texture\] Warning/i,
-];
-
-test('WASM module boots and staged loading reacts to camera pose', async ({ page, baseURL }) => {
-    const consoleErrors: string[] = [];
-    const consoleLogs: string[] = [];
-
-    page.on('console', (message) => {
-        const text = message.text();
-        consoleLogs.push(text);
-        if (message.type() === 'error') {
-            consoleErrors.push(text);
-        }
-    });
-    page.on('pageerror', (error) => {
-        consoleErrors.push(error.message);
-    });
+test('WASM module boots and staged loading reacts to camera pose', async ({ page, baseURL, strict }) => {
+    const consoleLogs = strict.logs();
 
     const response = await page.goto(baseURL ?? '/', { waitUntil: 'domcontentloaded' });
     expect(response?.ok()).toBeTruthy();
@@ -146,11 +126,6 @@ test('WASM module boots and staged loading reacts to camera pose', async ({ page
             .toBe(true);
     }
     expect(consoleLogs.filter((line) => line.includes('[FloatLut]'))).toEqual([]);
-
-    const fatalConsoleErrors = consoleErrors.filter(
-        (line) => !allowedConsoleErrorPatterns.some((pattern) => pattern.test(line)),
-    );
-    expect(fatalConsoleErrors).toEqual([]);
 });
 
 test('Observe mode puts the camera on Earth, ignores movement, and restores Explore', async ({ page, baseURL }) => {
@@ -309,7 +284,7 @@ test('Context is single-sampled (HDR resolves it) and a reload reads fetched ass
 
     await load();
     const attributes = await page.evaluate(() => {
-        const gl = document.querySelector('canvas')!.getContext('webgl2')!;
+        const gl = (document.getElementById('canvas') as HTMLCanvasElement).getContext('webgl2')!;
         return { ...gl.getContextAttributes(), samples: gl.getParameter(gl.SAMPLES) as number };
     });
     // HDR tiers antialias in the tone-map pass; a multisampled default framebuffer would be wasted.

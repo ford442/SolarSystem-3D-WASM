@@ -60,7 +60,11 @@ jobs:
         working-directory: web
         run: npm run build
 
+      # SOLARSYSTEM_TEST_FIXTURES=1: the preview serves tests/fixtures/web-assets for the deploy-only core
+      # resources (Star_Spectrum, flares, the Phobos/Deimos/ring meshes) and answers a missing file with a real 404.
       - name: Start preview server
+        env:
+          SOLARSYSTEM_TEST_FIXTURES: "1"
         run: |
           cd web
           npm run preview -- --host 127.0.0.1 > "$RUNNER_TEMP/solar-preview.log" 2>&1 &

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/strict';
 
 // The job pool on both builds (playwright.config.ts runs every spec twice): on the isolated
 // `threaded` server the page loads SolarSystem-mt.wasm and C++ starts worker threads; on the
@@ -9,7 +9,8 @@ test('Jobs run on workers when isolated and inline otherwise; ?perf=1 reports th
     page,
     baseURL,
 }, testInfo) => {
-    const threaded = testInfo.project.name === 'threaded';
+    // `live` has no say over the host's headers: it checks whichever build the page actually loaded.
+    const expectedIsolation = testInfo.project.metadata.isolated as boolean | null;
     const consoleLogs: string[] = [];
     const pageErrors: string[] = [];
     page.on('console', (message) => consoleLogs.push(message.text()));
@@ -19,7 +20,8 @@ test('Jobs run on workers when isolated and inline otherwise; ?perf=1 reports th
         waitUntil: 'domcontentloaded',
     });
     expect(response?.ok()).toBeTruthy();
-    expect(await page.evaluate(() => window.crossOriginIsolated)).toBe(threaded);
+    const threaded = await page.evaluate(() => window.crossOriginIsolated);
+    if (expectedIsolation !== null) expect(threaded).toBe(expectedIsolation);
 
     await page.waitForFunction(() => (window.__solarSystemPerf?.latest()?.frames ?? 0) > 0, undefined, {
         timeout: 60_000,
@@ -28,7 +30,7 @@ test('Jobs run on workers when isolated and inline otherwise; ?perf=1 reports th
     expect(jobsLine, 'the [Jobs] start-up line').toBeDefined();
     const workers = Number(/\[Jobs\] (\d+) worker/.exec(jobsLine ?? '')?.[1] ?? -1);
     if (threaded) {
-        expect(consoleLogs.some((line) => line.includes('loading the threaded build'))).toBe(true);
+        expect(consoleLogs.some((line) => line.includes('loading the webgl2 threaded build'))).toBe(true);
         expect(workers).toBeGreaterThanOrEqual(1);
     } else {
         expect(workers).toBe(0);

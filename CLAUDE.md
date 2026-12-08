@@ -68,7 +68,8 @@ ctest --test-dir build-test --output-on-failure   # all three targets: without S
 cmake --workflow --preset native-tests
 
 # Web: Playwright smoke (web/e2e/) against `npm run preview`; see docs/plans/TESTING_GUIDE.md
-cd web && SMOKE_TEST_URL=http://127.0.0.1:4173/solar-system/ npm run test:smoke
+cd web && npm run test:smoke   # starts the previews itself; strict collector, fixtures: docs/RELEASE.md "Browser verification"
+cd web && SMOKE_LIVE_URL=https://host/solar-system-staging/ npm run test:smoke:live   # a deployment, no local server
 
 # Native golden images: a refactor that should not change pixels must diff as identical
 # (Low/Medium/Full under Xvfb; stand-ins are staged for the deploy-only assets)

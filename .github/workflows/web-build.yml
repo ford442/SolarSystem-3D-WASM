@@ -127,6 +127,14 @@ jobs:
         working-directory: web
         run: npx tsc && npx vite build
 
+      # Before the browser tests: a red smoke run is exactly when the bundle it ran against is needed.
+      - name: Upload production bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist/
+          retention-days: 7
+
       # Fails when a .wasm, the .data package, the glue, index.html or the CSS has grown more than 10 %
       # past scripts/bundle-size-baseline.json (refresh it with --update when the growth is intended).
       - name: Check bundle sizes
@@ -150,22 +158,33 @@ jobs:
         working-directory: web
         run: npm run test:deploy
 
+      # The committed stand-ins for the deploy-only core resources must be what the generator writes.
+      - name: Verify test fixtures are reproducible
+        run: |
+          python3 scripts/make-test-fixtures.py > /dev/null
+          git diff --exit-code -- tests/fixtures
+
       - name: Install Playwright Chromium
         working-directory: web
         run: npx playwright install --with-deps chromium
 
       # playwright.config.ts starts two previews of the same dist: the cross-origin isolated
       # one (threaded build, workers) on 4173 and one without isolation headers
-      # (single-threaded build, jobs inline) on 4174, and runs every spec against both.
+      # (single-threaded build, jobs inline) on 4174, and runs every spec against both. Both serve
+      # tests/fixtures/web-assets for the deploy-only core resources and answer a missing file with a
+      # real 404; every spec fails on a console error, page error or failed request (e2e/support/strict.ts).
       - name: Run smoke test (threaded and single-threaded)
         working-directory: web
         run: npm run test:smoke
 
-      - name: Upload production bundle
+      - name: Upload Playwright report and traces
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: web-dist
-          path: web/dist/
+          name: playwright-report
+          path: |
+            web/playwright-report/
+            web/test-results/
           retention-days: 7
 
   build-threejs-companion:

@@ -1,16 +1,9 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './support/strict';
 
 // Space weather's page side (docs/ARCHITECTURE.md §13): the controls and deep links reach the
 // runtime, and the storm card and chip show C++'s numbers. Two boots, so a longer budget.
 test.setTimeout(120_000);
-
-const allowedConsoleErrorPatterns = [
-    /Failed to initialize planet explorer/i,
-    /Failed to load resource\/textures_low\//i,
-    /not a DDS file/i,
-    /\[Audio\]/i,
-    /\[Texture\] Warning/i,
-];
 
 async function boot(page: Page, url: string): Promise<void> {
     await page.goto(url, { waitUntil: 'domcontentloaded' });
@@ -22,13 +15,6 @@ async function boot(page: Page, url: string): Promise<void> {
 }
 
 test('space weather controls, storm chip and deep links drive the runtime', async ({ page, baseURL }) => {
-    const consoleErrors: string[] = [];
-    page.on('console', (message) => {
-        if (message.type() === 'error' && !allowedConsoleErrorPatterns.some((p) => p.test(message.text()))) {
-            consoleErrors.push(message.text());
-        }
-    });
-    page.on('pageerror', (error) => consoleErrors.push(error.message));
     const base = baseURL ?? '/';
 
     // Kp held at 7: Earth is in a storm, and the card says the slider holds it (oval 66° − 2°/Kp).
@@ -61,6 +47,4 @@ test('space weather controls, storm chip and deep links drive the runtime', asyn
     await expect(page.locator('#solar-wind-enabled')).toBeChecked();
     await expect(page.locator('#storm-card')).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('#storm-card-lines')).toContainText('Halloween storms (I)');
-
-    expect(consoleErrors).toEqual([]);
 });

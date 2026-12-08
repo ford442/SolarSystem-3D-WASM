@@ -54,7 +54,36 @@ A pull request cancels its own superseded runs; runs on `main` are never cancell
 
 Web build, in order: planet metadata / texture-unit / wasm-export generator checks, ESLint, Prettier, `tsc` + `vite build`,
 **bundle sizes**, Vitest, generator script tests, deploy script tests, Playwright smoke (threaded and single-threaded).
-Smoke and Texture verification are step 2's; they may be red on `main` until then.
+Smoke and Texture verification are step 2's (#188); see "Browser verification" below.
+
+### Browser verification
+
+`npm run test:smoke` (Playwright, `web/e2e/`) runs every spec against the production preview twice: `threaded`
+(cross-origin isolated, `SolarSystem-mt.wasm`, jobs on workers) and `single` (no isolation, jobs inline). Retries are off.
+
+- **Strict by default.** Every spec imports `test` from `e2e/support/strict.ts`. While it runs, a collector watches for
+  `console.error`, page errors, `requestfailed`, any status 400+, a non-document response that came back as `text/html`
+  (a SPA fallback answering for a missing file) and console lines that mean an asset was replaced by a stand-in (`Created
+  4x4 fallback texture`, `not a DDS file`, `[Texture] Warning`, `[Audio]`, ...). The test fails afterwards if any is
+  left. There is no allowlist: a test that provokes one on purpose says so with `strict.expect(pattern, reason, kind)`,
+  and that call fails too if the thing never happens. `e2e/support/collector.vitest.ts` proves the collector fails on a
+  removed asset and on a thrown page error.
+- **No dependency on deploy-only files.** The preview started by `playwright.config.ts` (and the Texture-verification job)
+  runs with `SOLARSYSTEM_TEST_FIXTURES=1` (`web/vite.testFixtures.ts`): the Phobos/Deimos/ring meshes, `Star_Spectrum_Low.dds`
+  and `flares_bright_Low.dds` come from `tests/fixtures/web-assets/` when `dist/` has none, and any other missing file
+  answers a real 404 instead of `vite preview`'s `200 index.html`. The fixtures are written by
+  `scripts/make-test-fixtures.py` (CI checks they are reproducible). They never enter `dist/` or `resource/`, so
+  `deploy.py` cannot upload one over a real asset.
+- **Against a deployment**, no local server is started:
+
+  ```bash
+  cd web
+  SMOKE_LIVE_URL=https://host/solar-system-staging/ SMOKE_EXPECT_SHA=<full sha> npm run test:smoke:live
+  ```
+
+  `e2e/buildInfo.spec.ts` asserts `version.json` names `SMOKE_EXPECT_SHA`, is not `dirty`, and equals the `[Build]` line the
+  page prints. The deployed server's own headers decide which build loads (`jobs.spec.ts` checks whichever one did).
+  A deployment has no fixtures, so a missing core resource there fails the run, as it should.
 
 ### Bundle-size gate
 

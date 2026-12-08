@@ -1,7 +1,15 @@
 import puppeteer from 'puppeteer';
 import { existsSync } from 'node:fs';
 
-const url = process.env.VERIFY_TEXTURES_URL || 'http://localhost:4173/solar-system/';
+// The `<file> Loaded` lines this script waits for are LOG_DEBUG, which the page only prints at `?log=debug`
+// (docs/ARCHITECTURE.md §7.6). Without it the wait always timed out and the check always failed.
+function withDebugLog(raw) {
+  const target = new URL(raw);
+  if (!target.searchParams.has('log')) target.searchParams.set('log', 'debug');
+  return target.toString();
+}
+
+const url = withDebugLog(process.env.VERIFY_TEXTURES_URL || 'http://localhost:4173/solar-system/');
 const timeoutMs = Number(process.env.VERIFY_TEXTURES_TIMEOUT_MS || 30000);
 const settleMs = Number(process.env.VERIFY_TEXTURES_SETTLE_MS || 12000);
 const logs = [];

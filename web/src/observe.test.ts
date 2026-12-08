@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { isoDateFromJulianDate } from './ephemeris.js';
 import {
+    applyObserveLinkView,
     clampLatitude,
     DEFAULT_OBSERVER_SITE,
     ECLIPSE_2017,
@@ -194,5 +195,27 @@ describe('field of view', () => {
         expect(eyepieceFieldDeg(1, 1920, 1080)).toBe(1); // landscape sees the full vertical field
         expect(eyepieceFieldDeg(1, 540, 1080)).toBe(0.5); // portrait sees a share of it
         expect(eyepieceFieldDeg(1, 100, 0)).toBe(1); // no viewport yet
+    });
+});
+
+describe('applyObserveLinkView', () => {
+    it('applies ?fov= and ?az=/?el= only after Observe is entered (entering resets the zoom)', () => {
+        const calls: string[] = [];
+        const runtime = {
+            setObserveFov: vi.fn((fov: number) => calls.push(`fov ${String(fov)}`)),
+            setObserveView: vi.fn((az: number, el: number) => calls.push(`view ${String(az)} ${String(el)}`)),
+            getObserveState: vi.fn(() => ({ azDeg: 10, elDeg: 20 }) as ObserveState),
+        };
+        applyObserveLinkView(runtime, { fov: 20, az: 150 }, () => calls.push('enter'));
+        expect(calls).toEqual(['enter', 'fov 20', 'view 150 20']);
+    });
+
+    it('does nothing beyond entering when the link carries no view', () => {
+        const runtime = { setObserveFov: vi.fn(), setObserveView: vi.fn(), getObserveState: vi.fn() };
+        const enter = vi.fn();
+        applyObserveLinkView(runtime, {}, enter);
+        expect(enter).toHaveBeenCalledOnce();
+        expect(runtime.setObserveFov).not.toHaveBeenCalled();
+        expect(runtime.setObserveView).not.toHaveBeenCalled();
     });
 });

@@ -543,9 +543,15 @@ Coverage today: `OrbitLayout`, `QualitySettings`, `PlanetManifestLoader`, and
 ./build-web.sh --no-emsdk
 cd web && npm ci && npx tsc && npx vite build
 npx playwright install chromium
-npm run preview -- --host 127.0.0.1 &
-SMOKE_TEST_URL=http://127.0.0.1:4173/solar-system/ npm run test:smoke
+npm run test:smoke        # starts both previews itself (with the test fixtures) and runs threaded + single
+# against a deployment, no local server (docs/RELEASE.md, "Browser verification"):
+SMOKE_LIVE_URL=https://host/solar-system-staging/ npm run test:smoke:live
 ```
+
+Every spec fails on a console error, page error, failed request, 4xx/5xx or an HTML page answering for an asset
+(`web/e2e/support/strict.ts`); the specs cover boot, planet focus, date set and jump, quality presets, Observe,
+missions and tours, space weather, star-system jump and return, the flight planner, timeline play and a short capture,
+the copied view link, every panel, a touch viewport, and the WebGL2-unavailable and failed-Wasm panels.
 
 ### 11. Verification Commands / JS Helpers
 - Teleport list (approximate centers):

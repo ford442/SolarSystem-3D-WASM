@@ -311,6 +311,25 @@ export interface ObservePanelController {
     setAvailable(available: boolean, reason?: string): void;
 }
 
+/**
+ * Enters Observe, then applies a deep link's view. The order matters: `SetObserveMode(true)`
+ * resets the zoom to the default field of view, so a `?fov=` applied before it was silently lost.
+ */
+export function applyObserveLinkView(
+    runtime: Pick<SolarSystemRuntime, 'setObserveFov' | 'setObserveView' | 'getObserveState'>,
+    link: ObserveDeepLink,
+    enter: () => void,
+): void {
+    enter();
+    if (link.fov !== undefined) {
+        runtime.setObserveFov(link.fov);
+    }
+    if (link.az !== undefined || link.el !== undefined) {
+        const state = runtime.getObserveState();
+        runtime.setObserveView(link.az ?? state.azDeg, link.el ?? state.elDeg);
+    }
+}
+
 const STORAGE_KEY = 'solar-system.observe.v1';
 
 interface PersistedObserve {
@@ -742,19 +761,12 @@ export function initObservePanel(options: ObservePanelOptions): ObservePanelCont
 
     if (options.startInObserve) {
         applySite();
-        if (link.fov !== undefined) {
-            runtime.setObserveFov(link.fov);
-        }
         // The settings panel already applied the link's epoch and pause flag; a pinned epoch
         // with no explicit `paused` holds still rather than drifting away from the shared moment.
         if (options.epochFromLink && link.paused === undefined) {
             runtime.setPaused(true);
         }
-        enterObserve();
-        if (link.az !== undefined || link.el !== undefined) {
-            const state = runtime.getObserveState();
-            runtime.setObserveView(link.az ?? state.azDeg, link.el ?? state.elDeg);
-        }
+        applyObserveLinkView(runtime, link, enterObserve);
     }
 
     return {

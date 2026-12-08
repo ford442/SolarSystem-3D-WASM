@@ -871,6 +871,12 @@ body.in-other-system #explorer-conjunction {
     -webkit-backdrop-filter: blur(12px);
 }
 
+/* `display: flex` above would otherwise beat the `hidden` attribute, leaving the dock open on first load
+   and its close button a no-op (also the flight planner, which reuses the class). */
+.timeline-panel[hidden] {
+    display: none;
+}
+
 /* Flight planner (flightPlanner.ts): the timeline dock's look, docked bottom-left. */
 .flight-panel {
     left: max(16px, env(safe-area-inset-left));
