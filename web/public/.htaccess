@@ -24,12 +24,13 @@ ErrorDocument 404 default
 # --- Precompressed binaries ----------------------------------------------------------------------------------
 # wasm/<hash>/ holds this build's .wasm, .data and threaded glue, each with .br and .gz beside it. Serve the
 # smallest one the browser accepts; the type comes from the inner extension, the encoding from the outer one.
+# A coding listed with q=0 is refused (RFC 9110 §12.5.3), so "gzip, br;q=0" gets gzip.
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    RewriteCond %{HTTP:Accept-Encoding} \bbr\b
+    RewriteCond %{HTTP:Accept-Encoding} \bbr\b(?!\s*;\s*q\s*=\s*0(?:\.0{0,3})?\s*(?:,|$))
     RewriteCond %{REQUEST_FILENAME}.br -f
     RewriteRule ^(wasm/[0-9a-f]+/[^/]+\.(wasm|data|js))$ $1.br [L,E=no-gzip:1,E=precompressed:1]
-    RewriteCond %{HTTP:Accept-Encoding} \bgzip\b
+    RewriteCond %{HTTP:Accept-Encoding} \bgzip\b(?!\s*;\s*q\s*=\s*0(?:\.0{0,3})?\s*(?:,|$))
     RewriteCond %{REQUEST_FILENAME}.gz -f
     RewriteRule ^(wasm/[0-9a-f]+/[^/]+\.(wasm|data|js))$ $1.gz [L,E=no-gzip:1,E=precompressed:1]
 </IfModule>

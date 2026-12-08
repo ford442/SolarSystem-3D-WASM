@@ -67,6 +67,12 @@ test('parseArgs: exactly one source', () => {
   assert.throws(() => parseArgs(['--dir', 'a', '--url', 'https://x/']), /usage/);
   assert.equal(parseArgs(['--url', 'https://x/app']).url, 'https://x/app/');
   assert.throws(() => parseArgs(['--dir', 'a', '--cap', '0']), /positive/);
+  assert.equal(parseArgs(['--dir', 'a']).concurrency, 6);
+  for (const bad of ['0', '0.5', 'x']) {
+    assert.throws(() => parseArgs(['--url', 'https://x/', '--concurrency', bad]), /positive integer/);
+  }
+  assert.throws(() => parseArgs(['--url', 'https://x/', '--concurrency']), /needs a value/);
+  assert.throws(() => parseArgs(['--dir', '--json']), /needs a value/);
 });
 
 const dir = mkdtempSync(join(tmpdir(), 'texture-limits-'));
@@ -85,6 +91,21 @@ test('--dir: a tree with an oversize map fails, a good tree passes, stand-ins on
   writeFileSync(join(dir, 'textures', 'Huge.dds'), dds(16384, 8192, 1));
   report = await check({ ...parseArgs(['--dir', dir]) });
   assert.deepEqual(report.failures.map((row) => row.path), ['textures/Huge.dds']);
+});
+
+test('--dir at a tier folder keeps the tier cap: textures_mid is 4096 either way', async () => {
+  const mid = join(dir, 'tiers', 'textures_mid');
+  mkdirSync(mid, { recursive: true });
+  writeFileSync(join(mid, 'Wide.dds'), dds(8192, 4096, 14));
+  writeFileSync(join(mid, 'Fits.dds'), dds(4096, 2048, 13));
+  for (const root of [join(dir, 'tiers'), mid]) {
+    const report = await check(parseArgs(['--dir', root]));
+    assert.deepEqual(
+      report.failures.map((row) => row.problems),
+      [['8192x4096 is over the 4096 px cap']],
+      root,
+    );
+  }
 });
 
 test('--url: reads only the header of each manifest texture and skips what is not served', async () => {

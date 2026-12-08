@@ -83,18 +83,27 @@ export function parseArgs(argv) {
   const out = { dir: null, url: null, manifest: join(root, 'resource', 'asset-manifest.json'), cap: 8192, midCap: 4096, json: false, placeholders: true, concurrency: 6 };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === '--dir') out.dir = resolve(argv[++i]);
-    else if (arg === '--url') out.url = argv[++i].endsWith('/') ? argv[i] : `${argv[i]}/`;
-    else if (arg === '--manifest') out.manifest = resolve(argv[++i]);
-    else if (arg === '--cap') out.cap = Number(argv[++i]);
-    else if (arg === '--mid-cap') out.midCap = Number(argv[++i]);
+    const value = () => {
+      const operand = argv[++i];
+      if (operand === undefined || operand.startsWith('--')) throw new Error(`${arg} needs a value`);
+      return operand;
+    };
+    if (arg === '--dir') out.dir = resolve(value());
+    else if (arg === '--url') {
+      const url = value();
+      out.url = url.endsWith('/') ? url : `${url}/`;
+    } else if (arg === '--manifest') out.manifest = resolve(value());
+    else if (arg === '--cap') out.cap = Number(value());
+    else if (arg === '--mid-cap') out.midCap = Number(value());
     else if (arg === '--json') out.json = true;
     else if (arg === '--no-placeholders') out.placeholders = false;
-    else if (arg === '--concurrency') out.concurrency = Number(argv[++i]);
+    else if (arg === '--concurrency') out.concurrency = Number(value());
     else throw new Error(`Unknown argument: ${arg}`);
   }
   if ((out.dir === null) === (out.url === null)) throw new Error('usage: check-texture-limits.mjs (--dir <tree> | --url <app url>) [--cap 8192] [--mid-cap 4096] [--json]');
   if (!(out.cap > 0) || !(out.midCap > 0)) throw new Error('--cap and --mid-cap must be positive');
+  // Zero workers would check nothing and report OK.
+  if (!Number.isInteger(out.concurrency) || out.concurrency < 1) throw new Error('--concurrency must be a positive integer');
   return out;
 }
 
@@ -172,7 +181,14 @@ export async function check(options) {
   let entries;
   if (options.dir !== null) {
     if (!existsSync(options.dir)) throw new Error(`no such directory: ${options.dir}`);
-    entries = walk(options.dir).map((file) => ({ path: relative(options.dir, file).split('\\').join('/'), status: 200, info: parseTextureHeader(readHead(file)) }));
+    // The tier (textures_mid/ has the lower cap) comes from the full path, so pointing --dir at
+    // the tier folder itself judges it the same as pointing at its parent.
+    entries = walk(options.dir).map((file) => ({
+      path: relative(options.dir, file).split('\\').join('/'),
+      tierPath: file.split('\\').join('/'),
+      status: 200,
+      info: parseTextureHeader(readHead(file)),
+    }));
   } else {
     const manifest = JSON.parse(readFileSync(options.manifest, 'utf8'));
     const basePath = manifest.basePath ?? 'resource/';
@@ -184,7 +200,7 @@ export async function check(options) {
   }
   const rows = entries.map((entry) => {
     if (entry.status !== 200) return { ...entry, served: false, problems: [], placeholder: false };
-    return { ...entry, served: true, ...judgeTexture(entry.path, entry.info, options) };
+    return { ...entry, served: true, ...judgeTexture(entry.tierPath ?? entry.path, entry.info, options) };
   });
   const failures = rows.filter((row) => row.problems.length > 0 || (!options.placeholders && row.placeholder));
   return { rows, failures };

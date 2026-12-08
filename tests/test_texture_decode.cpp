@@ -117,6 +117,21 @@ TEST(TextureDecode, DropsTopMipLevelsThatExceedTheLimit) {
     EXPECT_EQ(rgba.levels[0].size, 32u * 16u * 4u);
 }
 
+TEST(TextureDecode, AnUnalignedTrimmedBaseIsDecodedOnTheWeb) {
+    // 72x36 under a 40 px limit starts at 36x18: not whole 4x4 blocks, which WebGL 2 rejects.
+    const auto file = DdsTestWriter::Make(DdsTestWriter::Format::Dxt5, 72, 36, 3);
+    const TexturePayload web = DecodeTexture("odd.dds", file, Target(true, true, 40));
+    EXPECT_EQ(web.skippedLevels, 1u);
+    EXPECT_FALSE(web.compressed);
+    EXPECT_EQ(web.levels[0].width, 36u);
+    EXPECT_EQ(web.levels[0].size, 36u * 18u * 4u);
+
+    // Native GL takes any size, and an aligned trimmed base stays compressed on the web.
+    EXPECT_TRUE(DecodeTexture("odd.dds", file, Target(true, false, 40)).compressed);
+    const auto even = DdsTestWriter::Make(DdsTestWriter::Format::Dxt5, 64, 32, 7);
+    EXPECT_TRUE(DecodeTexture("even.dds", even, Target(true, true, 32)).compressed);
+}
+
 TEST(TextureDecode, CapsTheLimitForTheWeb) {
     EXPECT_EQ(CappedTextureSize(16384, kWebTextureSizeCap), 8192);
     EXPECT_EQ(CappedTextureSize(16384, kMobileTextureSizeCap), 4096);

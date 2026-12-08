@@ -22,6 +22,10 @@ test('a Wasm abort after start-up shows the fatal panel with Reload', async ({ p
         'console-error',
     );
     strict.expect(/Aborted\(/, 'Emscripten rethrows the abort as a RuntimeError', 'page-error', { optional: true });
+    strict.expect(/forced page error after the abort/, 'the test throws on purpose', 'page-error');
+    strict.expect(/net::ERR_ABORTED/, 'Reload cancels downloads that are still in flight', 'request-failed', {
+        optional: true,
+    });
     await boot(page, `${baseURL ?? '/'}?crashtest=1&planet=earth`);
     await expect(page.locator('#fatal-panel')).toHaveCount(0);
 
@@ -39,9 +43,28 @@ test('a Wasm abort after start-up shows the fatal panel with Reload', async ({ p
     await expect(page.locator('#fatal-panel-reload')).toBeVisible();
     await expect(page.locator('#fatal-panel-dismiss')).toHaveCount(0);
     await expect(page.locator('#settings-status')).toHaveText('Controls unavailable');
-    // Reload goes back to the view the page had (the deep link), not to a blank start.
-    const target = new URL(await page.locator('#fatal-panel-reload').evaluate(() => window.location.href));
-    expect(target.searchParams.get('crashtest')).toBe('1');
+
+    // A later page error cannot cover it with a panel that offers Continue.
+    await page.evaluate(() => {
+        setTimeout(() => {
+            throw new Error('forced page error after the abort');
+        }, 0);
+    });
+    await expect(page.locator('#fatal-panel-title')).toHaveText('The simulation stopped');
+    await expect(page.locator('#fatal-panel-dismiss')).toHaveCount(0);
+
+    // Reload goes back to the view the page had (its share link: the focused planet, not debug flags
+    // such as crashtest), not to a blank start.
+    await Promise.all([page.waitForEvent('load'), page.locator('#fatal-panel-reload').click()]);
+    const reloaded = new URL(page.url());
+    expect(reloaded.searchParams.get('planet')).toBe('earth');
+    expect(reloaded.searchParams.get('crashtest')).toBeNull();
+    await page.waitForFunction(
+        () => document.getElementById('settings-status')?.textContent === 'Controls ready',
+        undefined,
+        { timeout: 60_000 },
+    );
+    await expect(page.locator('#fatal-panel')).toHaveCount(0);
 });
 
 test('an uncaught page error and an unhandled rejection each show a dismissible panel', async ({

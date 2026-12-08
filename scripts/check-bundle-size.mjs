@@ -11,11 +11,12 @@
 // A missing artifact fails: a build that lost its .wasm must not pass for being smaller.
 //
 // Absolute budget (release step 4, #190): the bytes a cold first visit downloads before the scene can start
-// (index.html, the app JS and CSS, the larger .wasm, the .data and the threaded glue), Brotli-compressed as
-// the server sends them (web/public/.htaccess), must stay under `budgets.firstLoadBrotliBytes`. The relative
-// gate stops a jump; this stops slow creep across baseline refreshes.
+// (index.html, the app JS and CSS, the larger .wasm, the .data and the threaded glue), encoded as the server
+// sends them (web/public/.htaccess), must stay under `budgets.firstLoadCompressedBytes`: the binaries as the
+// precompressed .br in wasm/<release>/, the page's text as mod_deflate gzips it on the fly (level 6). The
+// relative gate stops a jump; this stops slow creep across baseline refreshes.
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { brotliCompressSync, constants as zlib } from 'node:zlib';
+import { brotliCompressSync, gzipSync, constants as zlib } from 'node:zlib';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -36,13 +37,19 @@ export const ARTIFACTS = [
 
 /** What a cold first visit downloads before the scene starts; the page loads one of the two .wasm files. */
 export const FIRST_LOAD = {
-  files: ['web/dist/index.html', 'web/public/SolarSystem.data', 'web/public/SolarSystem-mt.js'],
-  dirs: [
+  /** Compressed on the fly: gzip. */
+  text: ['web/dist/index.html'],
+  textDirs: [
     { dir: 'web/dist/assets', ext: '.js' },
     { dir: 'web/dist/assets', ext: '.css' },
   ],
+  /** Precompressed at build time: Brotli. */
+  binaries: ['web/public/SolarSystem.data', 'web/public/SolarSystem-mt.js'],
   oneOf: ['web/public/SolarSystem.wasm', 'web/public/SolarSystem-mt.wasm'],
 };
+
+/** mod_deflate's default level (DeflateCompressionLevel is zlib's 6). */
+const gzip = (bytes) => gzipSync(bytes, { level: 6 }).length;
 
 const brotli = (bytes) =>
   brotliCompressSync(bytes, {
@@ -66,18 +73,23 @@ function prebuiltBrotli(base, path) {
 
 const brotliOf = (base, path) => prebuiltBrotli(base, path) ?? brotli(readFileSync(path));
 
-/** Brotli bytes of the first load, or null when a required file is missing. */
+/** Bytes of the first load as the server encodes them, or null when a required file is missing. */
 export function measureFirstLoad(base = root, spec = FIRST_LOAD) {
   let total = 0;
-  for (const file of spec.files) {
+  for (const file of spec.text) {
+    const path = join(base, file);
+    if (!existsSync(path)) return null;
+    total += gzip(readFileSync(path));
+  }
+  for (const { dir, ext } of spec.textDirs) {
+    const path = join(base, dir);
+    if (!existsSync(path)) return null;
+    for (const name of readdirSync(path).filter((entry) => entry.endsWith(ext))) total += gzip(readFileSync(join(path, name)));
+  }
+  for (const file of spec.binaries) {
     const path = join(base, file);
     if (!existsSync(path)) return null;
     total += brotliOf(base, path);
-  }
-  for (const { dir, ext } of spec.dirs) {
-    const path = join(base, dir);
-    if (!existsSync(path)) return null;
-    for (const name of readdirSync(path).filter((entry) => entry.endsWith(ext))) total += brotli(readFileSync(join(path, name)));
   }
   const candidates = spec.oneOf.map((file) => join(base, file)).filter((path) => existsSync(path));
   if (candidates.length === 0) return null;
@@ -89,7 +101,7 @@ export function measureFirstLoad(base = root, spec = FIRST_LOAD) {
 export function budgetFailure(bytes, budget) {
   if (budget === undefined || budget === null) return null;
   if (bytes === null) return 'first-load files are missing (build first)';
-  return bytes > budget ? `first load is ${bytes.toLocaleString('en-US')} B Brotli, over the ${budget.toLocaleString('en-US')} B budget` : null;
+  return bytes > budget ? `first load is ${bytes.toLocaleString('en-US')} B compressed, over the ${budget.toLocaleString('en-US')} B budget` : null;
 }
 
 /** Bytes of one artifact, or null when it is not there. */
@@ -176,12 +188,12 @@ function main() {
 
   const rows = compare(baselineFile.files ?? {}, current, tolerance);
   console.log(formatTable(rows, tolerance));
-  const budget = baselineFile.budgets?.firstLoadBrotliBytes;
+  const budget = baselineFile.budgets?.firstLoadCompressedBytes;
   const firstLoad = budget === undefined ? null : measureFirstLoad();
   const overBudget = budgetFailure(firstLoad, budget);
   if (budget !== undefined) {
     console.log(
-      `First load (Brotli): ${firstLoad === null ? '-' : firstLoad.toLocaleString('en-US')} B of a ${budget.toLocaleString('en-US')} B budget` +
+      `First load (compressed): ${firstLoad === null ? '-' : firstLoad.toLocaleString('en-US')} B of a ${budget.toLocaleString('en-US')} B budget` +
         (overBudget ? '  OVER' : '  ok'),
     );
   }

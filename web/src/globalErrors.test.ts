@@ -88,6 +88,14 @@ describe('installGlobalErrorHandling', () => {
         expect(panels[0].hints?.join(' ')).toMatch(/Low quality preset/);
     });
 
+    it('keeps a page-side allocation failure dismissible', () => {
+        const { handling, panels, fire } = setup();
+        fire('unhandledrejection', { reason: new RangeError('Array buffer allocation failed') });
+        expect(handling.stopped).toBe(false);
+        expect(panels[0].dismissible).toBe(true);
+        expect(panels[0].hints?.join(' ')).toMatch(/Low quality preset/);
+    });
+
     it('treats a Wasm trap that reaches window.onerror as an abort', () => {
         const { handling, panels, fire } = setup();
         fire('error', { message: 'RuntimeError: unreachable', error: new WebAssembly.RuntimeError('unreachable') });

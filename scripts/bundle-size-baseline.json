@@ -4,7 +4,7 @@
   "emscripten": "6.0.0",
   "recorded": "2026-12-08",
   "budgets": {
-    "firstLoadBrotliBytes": 8000000,
+    "firstLoadCompressedBytes": 8000000,
     "note": "Release step 4 (#190): what a cold visit downloads before the scene starts (index.html, app JS+CSS, the larger .wasm, .data, threaded glue), Brotli q11 as web/public/.htaccess serves it. 8 MB is under 3 s at 25 Mbit/s, which leaves the rest of the 10 s interactive budget for compile, start-up and the first textures. 2026-12-08 build: about 2.0 MB."
   },
   "files": {

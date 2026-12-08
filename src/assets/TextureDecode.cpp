@@ -164,7 +164,12 @@ TexturePayload DecodeDds(const std::string& path, const std::vector<std::uint8_t
     payload.height = std::max<std::uint32_t>(image.get_height() >> firstLevel, 1);
     const std::uint32_t format = image.get_format();
 
-    if (image.is_compressed() && target.formats.s3tc) {
+    // WebGL 2 takes a DXT base of whole 4x4 blocks only (the 1-3 px tail is padded below). A
+    // full chain cut down to the limit can start on a level that is not, e.g. 4104x2052 -> 2052x1026;
+    // the CPU decode takes any size.
+    const bool blockAlignedBase =
+        !target.webGl || firstLevel == 0 || (payload.width % 4 == 0 && payload.height % 4 == 0);
+    if (image.is_compressed() && target.formats.s3tc && blockAlignedBase) {
         payload.compressed = true;
         payload.internalFormat = format;
         payload.blockWidth = 4;

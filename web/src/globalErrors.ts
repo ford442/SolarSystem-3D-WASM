@@ -116,7 +116,9 @@ export function installGlobalErrorHandling(options: GlobalErrorOptions): GlobalE
 
     const pageError = (reason: unknown): void => {
         const failure = describeFailure(reason);
-        if (failure.wasm || failure.outOfMemory) {
+        // Only the runtime's own failure is terminal: a page-side RangeError for a large ArrayBuffer
+        // is out of memory too, but the simulation may still be running.
+        if (failure.wasm) {
             runtimeStopped(failure);
             return;
         }
@@ -126,7 +128,9 @@ export function installGlobalErrorHandling(options: GlobalErrorOptions): GlobalE
         options.show({
             title: 'Something went wrong',
             message: `Part of the page failed: ${truncate(failure.message)}`,
-            hints: ['Continue may work; reload if controls stop responding.'],
+            hints: failure.outOfMemory
+                ? ['Continue may work.', ...MEMORY_HINTS]
+                : ['Continue may work; reload if controls stop responding.'],
             reloadUrl: options.reloadUrl,
             dismissible: true,
         });

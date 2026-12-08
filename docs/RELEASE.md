@@ -192,8 +192,9 @@ and Reload. Cross-origin "Script error." events and the ResizeObserver notice ar
 
 ### Budgets and the soak test
 
-- **Size (CI):** `check-bundle-size.mjs` also gates `budgets.firstLoadBrotliBytes` in `bundle-size-baseline.json`:
-  the Brotli bytes of index.html, the app JS and CSS, the larger `.wasm`, the `.data` and the threaded glue.
+- **Size (CI):** `check-bundle-size.mjs` also gates `budgets.firstLoadCompressedBytes` in `bundle-size-baseline.json`:
+  index.html and the app JS and CSS as gzip (mod_deflate compresses them on the fly), plus the larger `.wasm`,
+  the `.data` and the threaded glue as their precompressed `.br`.
 - **Run time (agreed in #190, measured on named hardware):** desktop Full median 60 fps; mid-range phone Low 30 fps;
   interactive in under 10 s on a cold 25 Mbit/s connection; peak memory under 700 MB desktop and 450 MB mobile.
   With `?perf=1`, `window.__solarSystemPerf.latest()` gives frame stats and `wasmMemoryBytes()` the Wasm heap.

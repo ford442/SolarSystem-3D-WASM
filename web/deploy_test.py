@@ -115,6 +115,13 @@ class PlanTreeTests(unittest.TestCase):
         self.assertEqual(actions["resource/textures/Main_SkyBox/PositiveX.dds"], deploy.SKIP)
         self.assertEqual(actions["resource/textures_low/Mars_Diffuse_Low.dds"], deploy.SKIP)
 
+    def test_the_entry_files_upload_after_everything_they_load(self) -> None:
+        write(self.dist, "assets/index-abc12345.js", b"js")
+        write(self.dist, "wasm/0123456789abcdef/SolarSystem.wasm", b"wasm")
+        order = [item.remote.removeprefix("/srv/staging/") for item in self.plan(None) if item.action == deploy.UPLOAD]
+        self.assertEqual(order[-2:], ["index.html", "version.json"])
+        self.assertLess(order.index("wasm/0123456789abcdef/SolarSystem.wasm"), order.index("index.html"))
+
     def test_with_resource_included_a_placeholder_still_cannot_overwrite(self) -> None:
         live = {"/srv/staging/resource/textures/Main_SkyBox/PositiveX.dds": 36_000_000}
         actions = self.actions(self.plan(FakeSftp(live), skip_prefixes=()))

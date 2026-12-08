@@ -15,6 +15,7 @@
 // SwiftShader: its frame times say nothing about a user's GPU, only its memory and error results do.
 import { chromium } from 'playwright';
 import { writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 
 export function parseArgs(argv) {
   const out = { url: '', minutes: 30, quality: 'full', out: null, headed: false, growth: 0.1, sampleSeconds: 10, dwellSeconds: 12 };
@@ -44,7 +45,8 @@ export function judgeGrowth(samples, firstTourEnd, growth) {
   const baseline = samples.filter((s) => s.t <= firstTourEnd);
   const end = samples.length === 0 ? 0 : samples[samples.length - 1].t;
   const tail = samples.filter((s) => s.t >= end - (end - firstTourEnd) / 4 && s.t > firstTourEnd);
-  if (baseline.length === 0 || tail.length === 0) return { ok: true, note: 'run too short to judge growth', wasm: null, js: null };
+  // No completed tour, or nothing sampled after it: there is no baseline, so this is not a pass.
+  if (baseline.length === 0 || tail.length === 0) return { ok: false, note: 'inconclusive: no full tour plus later samples to compare', wasm: null, js: null };
   const verdict = (key) => {
     const peak = Math.max(...baseline.map((s) => s[key]));
     const late = median(tail.map((s) => s[key]));
@@ -75,6 +77,8 @@ async function main() {
   await page.goto(url.toString(), { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => document.getElementById('settings-status')?.textContent === 'Controls ready', undefined, { timeout: 120_000 });
   const readyMs = Date.now() - start;
+  // The picker is built when the system index arrives, which can be after the controls are ready.
+  await page.waitForFunction(() => document.querySelectorAll('[data-system-id]').length > 0, undefined, { timeout: 120_000 });
   const systems = await page.evaluate(() => [...document.querySelectorAll('[data-system-id]')].map((b) => b.getAttribute('data-system-id')));
   console.log(`[soak] ready after ${(readyMs / 1000).toFixed(1)} s; ${systems.length} systems: ${systems.join(', ')}`);
 
@@ -123,18 +127,29 @@ async function main() {
     }
   };
 
-  while (Date.now() < deadline && !stop) {
+  const out = () => Date.now() >= deadline || stop;
+  while (!out()) {
+    // A tour counts (and the first one sets the growth baseline) only if every stop on it ran.
+    let complete = true;
     for (const id of [...systems.filter((s) => s !== 'sol'), 'sol']) {
-      if (Date.now() >= deadline || stop) break;
+      if (out()) {
+        complete = false;
+        break;
+      }
       await jump(id);
       await dwell(id);
       if (id === 'sol') {
-        for (let planet = 0; planet <= 8 && Date.now() < deadline && !stop; planet += 1) {
+        for (let planet = 0; planet <= 8; planet += 1) {
+          if (out()) {
+            complete = false;
+            break;
+          }
           await page.evaluate((index) => document.querySelector(`#explorer-body-list [data-planet-index="${index}"]`)?.click(), planet);
           await dwell(`sol:${planet}`);
         }
       }
     }
+    if (!complete || stop) break;
     tours += 1;
     if (firstTourEnd === null) firstTourEnd = (Date.now() - start) / 1000;
     console.log(`[soak] tour ${tours} done at ${((Date.now() - start) / 60000).toFixed(1)} min; wasm ${(samples.at(-1)?.wasm / 2 ** 20).toFixed(0)} MiB`);
@@ -175,7 +190,7 @@ async function main() {
   process.exit(ok ? 0 : 1);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((error) => {
     console.error(error);
     process.exit(2);
