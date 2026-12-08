@@ -385,6 +385,11 @@ void startModule()
             }
             if (perfHudRequested(window.location.search)) {
                 installPerfHud(runtime);
+                const perf = window.__solarSystemPerf;
+                if (perf) {
+                    // Memory budgets and the soak test (web/scripts/soak.mjs). HEAPF32 is replaced on growth.
+                    perf.wasmMemoryBytes = () => instance.HEAPF32.buffer.byteLength;
+                }
             }
             if (import.meta.env.DEV) {
                 void import('./shaderReload').then(({ installShaderReload }) =>

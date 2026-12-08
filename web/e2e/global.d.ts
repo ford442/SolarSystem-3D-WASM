@@ -19,6 +19,7 @@ declare global {
                 jobs: { workers: number; queued: number; inFlight: number; completed: number };
                 uploads: { bytes: number; pending: number };
             } | null;
+            wasmMemoryBytes?: () => number;
         };
     }
 }
