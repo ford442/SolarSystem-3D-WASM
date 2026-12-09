@@ -21,7 +21,6 @@
 #include "GpuResourceRegistry.h"
 #ifdef __EMSCRIPTEN__
 #include "../QualitySettings.h" // ReadIsMobileWeb: the phone texture cap
-#include <emscripten/html5_webgl.h>
 #endif
 
 namespace {
@@ -95,8 +94,8 @@ std::string GlErrorHex(GLenum error) {
  * UNPACK_ALIGNMENT 1 for the scope: payload rows are tightly packed.
  *
  * Construct it before ClearGlErrors(), not after: on a lost WebGL context getParameter returns null and Emscripten's
- * glGetIntegerv records INVALID_ENUM itself, which the next glGetError would blame on the upload. Frames can run on a
- * lost context before the page hears of it, and a texture rejected there is a placeholder until reload.
+ * glGetIntegerv records INVALID_ENUM itself, which the next glGetError would blame on the upload, and a rejected
+ * texture is a placeholder until reload.
  */
 class TightUnpack {
 public:
@@ -346,8 +345,7 @@ private:
             glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT,
                             std::min(glCaps.maxAnisotropy, TextureImage2D::s_webAnisotropyCap));
         }
-        // A lost context answers every query with 0, and the texture is rebuilt after the restore anyway.
-        if (UsesMipmaps(minFilter) && !emscripten_is_webgl_context_lost(emscripten_webgl_get_current_context())) {
+        if (UsesMipmaps(minFilter)) {
             GLint maxLevel = 0;
             glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, &maxLevel);
             if (maxLevel == 0) {

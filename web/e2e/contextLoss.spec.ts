@@ -68,12 +68,12 @@ test('the scene keeps drawing through repeated context losses without refetching
     expect(refetched).toEqual([]);
 });
 
-// The browser loses a context at once and tells the page afterwards, so frames can run on a dead context before
-// `webglcontextlost` pauses the loop. A planet system built in that gap must come out of the restore with its real
-// textures, not 4x4 placeholders (which would stay until a reload). The init script holds the gap open by keeping the
-// page's own handler back until the test delivers the event; the strict collector fails on any fallback-texture line.
+// The browser loses a context at once and tells the page afterwards, so the frame loop is still running on a dead
+// context until `webglcontextlost` pauses it. Nothing may be built then: a shader compiled there fails and shows the
+// fatal panel, a texture becomes a placeholder. The init script holds that gap open by keeping the page's own handler
+// back until the test delivers the event; Neptune, asked for in the gap, must load only after the restore.
 strictTest(
-    'a planet system built before the context-lost event arrives keeps its textures',
+    'nothing is built on a lost context before the context-lost event arrives',
     async ({ page, baseURL, strict }) => {
         strict.expect(
             /\[WebGL\] Context lost; pausing the main loop/,
@@ -123,8 +123,8 @@ strictTest(
             extension?.loseContext();
         });
         await neptune.click();
-        // Built while the context is dead and the loop is still running: the case under test.
-        await expect.poll(seen(/Required assets ready for neptune/i), { timeout: 10_000 }).toBe(true);
+        await page.waitForTimeout(3000); // several frames, even in software rendering
+        expect(seen(/Required assets ready for neptune/i)()).toBe(false);
         expect(seen(/\[WebGL\] Context lost/)()).toBe(false);
 
         await page.evaluate(() => {
@@ -137,9 +137,7 @@ strictTest(
             ).loseContextExtension?.restoreContext();
         });
         await expect.poll(seen(/\[GL\] context restored/), { timeout: 15_000 }).toBe(true);
-        // The restore queued a reload for what was built on the dead context (Neptune alone has six maps).
-        const restored = logs.find((line) => line.includes('[GL] context restored')) ?? '';
-        expect(Number(/(\d+) uploads queued/.exec(restored)?.[1]), restored).toBeGreaterThanOrEqual(6);
+        await expect.poll(seen(/Required assets ready for neptune/i), { timeout: 15_000 }).toBe(true);
         await expect(page.locator('#fatal-panel')).toHaveCount(0);
     },
 );
