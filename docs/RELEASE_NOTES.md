@@ -38,8 +38,8 @@ rendering. **Firefox, Safari, phones and hardware GPUs have not been tested** fo
   map starts at its first mip level that fits; with no such level it is not uploaded and the body keeps its lower
   resolution. The large textures on the June site have one level only and need replacing.
 - A lost graphics context that the browser never restores leaves the picture frozen, with no reload panel.
-- Losing the context while textures are still loading can leave bodies with placeholder textures (seen once, in an
-  automated run of the threaded build).
+- Losing the context while textures are still loading can leave bodies with placeholder textures until a reload
+  (fix proposed in #199; remove this item once it is merged).
 - 99 of the 207 required assets in the manifest were not served by the June site ([RELEASE.md](RELEASE.md), "Known gaps").
 - The sources and licences of the planet textures and the skybox are not recorded, and the music licence is
   unconfirmed ([CREDITS.md](CREDITS.md)).
