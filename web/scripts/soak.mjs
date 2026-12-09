@@ -66,8 +66,13 @@ async function main() {
   page.on('pageerror', (error) => events.push({ t: Date.now(), kind: 'page-error', text: error.message }));
   page.on('console', (message) => {
     const text = message.text();
+    // Chromium's line for a failed response has no URL; the response listener below records it with one.
+    if (message.type() === 'error' && /^Failed to load resource: the server responded with a status of/.test(text)) return;
     if (message.type() === 'error') events.push({ t: Date.now(), kind: 'console-error', text });
     else if (/Context lost|context restored/i.test(text)) events.push({ t: Date.now(), kind: 'context', text });
+  });
+  page.on('response', (response) => {
+    if (response.status() >= 400) events.push({ t: Date.now(), kind: 'http-error', text: `${response.status()} ${response.url()}` });
   });
 
   const start = Date.now();
@@ -186,6 +191,9 @@ async function main() {
       `JS heap ${mib(report.peakJsHeapBytes)}; ${growth.note}; ${errors.length} error(s); ${contextEvents.length} context event(s); ` +
       `fatal panel: ${report.fatal ? 'YES' : 'no'}`,
   );
+  const distinct = new Map();
+  for (const error of errors) distinct.set(`${error.kind}: ${error.text}`, (distinct.get(`${error.kind}: ${error.text}`) ?? 0) + 1);
+  for (const [text, count] of distinct) console.log(`[soak]   ${count}x ${text}`);
   const ok = growth.ok && !fatal && errors.length === 0 && contextEvents.length === 0;
   process.exit(ok ? 0 : 1);
 }
