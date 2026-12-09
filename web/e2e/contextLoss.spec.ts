@@ -70,8 +70,8 @@ test('the scene keeps drawing through repeated context losses without refetching
 
 // The browser loses a context at once and tells the page afterwards, so frames can run on a dead context before
 // `webglcontextlost` pauses the loop. A planet system built in that gap must come out of the restore with its real
-// textures, not 4x4 placeholders (which would stay until a reload). The init script widens the gap to two seconds by
-// holding back the page's own handler; the strict collector fails on any fallback-texture line.
+// textures, not 4x4 placeholders (which would stay until a reload). The init script holds the gap open by keeping the
+// page's own handler back until the test delivers the event; the strict collector fails on any fallback-texture line.
 strictTest(
     'a planet system built before the context-lost event arrives keeps its textures',
     async ({ page, baseURL, strict }) => {
@@ -98,9 +98,9 @@ strictTest(
                     type,
                     (event) => {
                         event.preventDefault(); // has to happen now, or the context cannot be restored
-                        setTimeout(() => {
+                        (window as unknown as { deliverContextLost?: () => void }).deliverContextLost = () => {
                             listener.call(this, event);
-                        }, 2000);
+                        };
                     },
                     options,
                 );
@@ -127,6 +127,9 @@ strictTest(
         await expect.poll(seen(/Required assets ready for neptune/i), { timeout: 10_000 }).toBe(true);
         expect(seen(/\[WebGL\] Context lost/)()).toBe(false);
 
+        await page.evaluate(() => {
+            (window as unknown as { deliverContextLost: () => void }).deliverContextLost();
+        });
         await expect.poll(seen(/\[WebGL\] Context lost/), { timeout: 10_000 }).toBe(true);
         await page.evaluate(() => {
             (
