@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <exception>
 #include <functional>
 #include <limits>
@@ -20,6 +21,7 @@
 #include "GpuResourceRegistry.h"
 #ifdef __EMSCRIPTEN__
 #include "../QualitySettings.h" // ReadIsMobileWeb: the phone texture cap
+#include <emscripten/html5_webgl.h>
 #endif
 
 namespace {
@@ -83,7 +85,19 @@ void ClearGlErrors() {
     }
 }
 
-/** UNPACK_ALIGNMENT 1 for the scope: payload rows are tightly packed. */
+std::string GlErrorHex(GLenum error) {
+    char text[16];
+    std::snprintf(text, sizeof(text), "0x%04x", static_cast<unsigned>(error));
+    return text;
+}
+
+/**
+ * UNPACK_ALIGNMENT 1 for the scope: payload rows are tightly packed.
+ *
+ * Construct it before ClearGlErrors(), not after: on a lost WebGL context getParameter returns null and Emscripten's
+ * glGetIntegerv records INVALID_ENUM itself, which the next glGetError would blame on the upload. Frames can run on a
+ * lost context before the page hears of it, and a texture rejected there is a placeholder until reload.
+ */
 class TightUnpack {
 public:
     TightUnpack() {
@@ -181,8 +195,8 @@ private:
     }
 
     std::size_t UploadAllLevels() {
-        ClearGlErrors();
         const TightUnpack unpack;
+        ClearGlErrors();
         std::size_t bytes = 0;
         int uploaded = 0;
         for (std::size_t level = 0; level < _payload.levels.size(); ++level) {
@@ -207,8 +221,8 @@ private:
             const GLenum error = glGetError();
             if (error != GL_NO_ERROR) {
                 if (level == 0) {
-                    throw std::runtime_error(_payload.path + ": GL rejected the base level (error 0x" +
-                                             std::to_string(static_cast<unsigned>(error)) + ")");
+                    throw std::runtime_error(_payload.path + ": GL rejected the base level (error " +
+                                             GlErrorHex(error) + ")");
                 }
                 // A rejected mip is survivable: cap the chain at what actually landed.
                 LOG_WARN("Texture", "%s: GL rejected mip %zu (error 0x%x); keeping %d level(s)", _payload.path.c_str(),
@@ -234,14 +248,13 @@ private:
                        static_cast<GLsizei>(_payload.width), static_cast<GLsizei>(_payload.height));
         const GLenum error = glGetError();
         if (error != GL_NO_ERROR) {
-            throw std::runtime_error(_payload.path + ": glTexStorage2D failed (error 0x" +
-                                     std::to_string(static_cast<unsigned>(error)) + ")");
+            throw std::runtime_error(_payload.path + ": glTexStorage2D failed (error " + GlErrorHex(error) + ")");
         }
     }
 
     std::size_t UploadBands(std::size_t budget) {
-        ClearGlErrors();
         const TightUnpack unpack;
+        ClearGlErrors();
         std::size_t spent = 0;
         while (_level < _payload.levels.size()) {
             const TexturePayload::Level& entry = _payload.levels[_level];
@@ -278,7 +291,7 @@ private:
             const GLenum error = glGetError();
             if (error != GL_NO_ERROR) {
                 throw std::runtime_error(_payload.path + ": band upload of level " + std::to_string(_level) +
-                                         " failed (error 0x" + std::to_string(static_cast<unsigned>(error)) + ")");
+                                         " failed (error " + GlErrorHex(error) + ")");
             }
             spent += bytes;
             _row += rows;
@@ -333,7 +346,8 @@ private:
             glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT,
                             std::min(glCaps.maxAnisotropy, TextureImage2D::s_webAnisotropyCap));
         }
-        if (UsesMipmaps(minFilter)) {
+        // A lost context answers every query with 0, and the texture is rebuilt after the restore anyway.
+        if (UsesMipmaps(minFilter) && !emscripten_is_webgl_context_lost(emscripten_webgl_get_current_context())) {
             GLint maxLevel = 0;
             glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, &maxLevel);
             if (maxLevel == 0) {

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { test as strictTest } from './support/strict';
 
 // A lost WebGL context is rebuilt in place (ARCHITECTURE §7.8): `?losecontext=4` drops the
 // context through WEBGL_lose_context every 4 s and gives it back half a second later. Each
@@ -66,3 +67,76 @@ test('the scene keeps drawing through repeated context losses without refetching
         .map((entry) => entry.url);
     expect(refetched).toEqual([]);
 });
+
+// The browser loses a context at once and tells the page afterwards, so frames can run on a dead context before
+// `webglcontextlost` pauses the loop. A planet system built in that gap must come out of the restore with its real
+// textures, not 4x4 placeholders (which would stay until a reload). The init script widens the gap to two seconds by
+// holding back the page's own handler; the strict collector fails on any fallback-texture line.
+strictTest(
+    'a planet system built before the context-lost event arrives keeps its textures',
+    async ({ page, baseURL, strict }) => {
+        strict.expect(
+            /\[WebGL\] Context lost; pausing the main loop/,
+            'the test loses the context on purpose; the page logs it as an error',
+            'console-error',
+        );
+        await page.addInitScript(() => {
+            // eslint-disable-next-line @typescript-eslint/unbound-method -- called with .call() below
+            const add = HTMLCanvasElement.prototype.addEventListener;
+            HTMLCanvasElement.prototype.addEventListener = function (
+                this: HTMLCanvasElement,
+                type: string,
+                listener: EventListenerOrEventListenerObject,
+                options?: boolean | AddEventListenerOptions,
+            ) {
+                if (type !== 'webglcontextlost' || typeof listener !== 'function') {
+                    add.call(this, type, listener, options);
+                    return;
+                }
+                add.call(
+                    this,
+                    type,
+                    (event) => {
+                        event.preventDefault(); // has to happen now, or the context cannot be restored
+                        setTimeout(() => {
+                            listener.call(this, event);
+                        }, 2000);
+                    },
+                    options,
+                );
+            };
+        });
+        const logs: string[] = [];
+        page.on('console', (message) => logs.push(message.text()));
+        const seen = (pattern: RegExp) => () => logs.some((line) => pattern.test(line));
+
+        await page.goto(baseURL ?? '/', { waitUntil: 'domcontentloaded' });
+        await expect.poll(seen(/\[StagedLoading\] Loaded manifest/), { timeout: 60_000 }).toBe(true);
+        const neptune = page.locator('#explorer-body-list [data-planet-index="8"]');
+        await expect(neptune).toBeVisible();
+        expect(logs.filter((line) => /Required assets ready for neptune/i.test(line))).toEqual([]);
+
+        await page.evaluate(() => {
+            const canvas = document.getElementById('canvas') as HTMLCanvasElement;
+            const extension = canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context') ?? null;
+            (window as unknown as { loseContextExtension: WEBGL_lose_context | null }).loseContextExtension = extension;
+            extension?.loseContext();
+        });
+        await neptune.click();
+        // Built while the context is dead and the loop is still running: the case under test.
+        await expect.poll(seen(/Required assets ready for neptune/i), { timeout: 10_000 }).toBe(true);
+        expect(seen(/\[WebGL\] Context lost/)()).toBe(false);
+
+        await expect.poll(seen(/\[WebGL\] Context lost/), { timeout: 10_000 }).toBe(true);
+        await page.evaluate(() => {
+            (
+                window as unknown as { loseContextExtension: WEBGL_lose_context | null }
+            ).loseContextExtension?.restoreContext();
+        });
+        await expect.poll(seen(/\[GL\] context restored/), { timeout: 15_000 }).toBe(true);
+        // The restore queued a reload for what was built on the dead context (Neptune alone has six maps).
+        const restored = logs.find((line) => line.includes('[GL] context restored')) ?? '';
+        expect(Number(/(\d+) uploads queued/.exec(restored)?.[1]), restored).toBeGreaterThanOrEqual(6);
+        await expect(page.locator('#fatal-panel')).toHaveCount(0);
+    },
+);
