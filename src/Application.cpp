@@ -41,6 +41,9 @@
 #include <memory>
 #include <string>
 #include <utility>
+#ifdef __EMSCRIPTEN__
+#include <emscripten/html5_webgl.h>
+#endif
 
 namespace {
 #ifdef __EMSCRIPTEN__
@@ -163,6 +166,13 @@ glm::vec3 Application::CameraRenderPosition() const {
 }
 
 void Application::RunOneFrame() {
+#ifdef __EMSCRIPTEN__
+    // A context is lost at once, but webglcontextlost, where the page pauses this loop, arrives later. GL work in a
+    // frame between the two fails: a shader compiled then takes the app down, a texture becomes a placeholder.
+    if (emscripten_is_webgl_context_lost(emscripten_webgl_get_current_context())) {
+        return;
+    }
+#endif
     _frameTimer.RunFrameTimer();
 #ifndef __EMSCRIPTEN__
     PollGpuContextReset(); // web hears about a lost context from the page instead
