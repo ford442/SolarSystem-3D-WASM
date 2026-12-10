@@ -7,6 +7,14 @@
 # can all mistake for "present".
 ErrorDocument 404 default
 
+# --- The page is index.html -----------------------------------------------------------------------------------
+# On the live host the directory URL does not serve index.html: as of 2026-12-09, `/solar-system/` and
+# `/solar-system/index.html` answer with different files. Without this a deploy can replace index.html and
+# version.json and still leave every visitor on the old page.
+<IfModule mod_dir.c>
+    DirectoryIndex index.html
+</IfModule>
+
 # --- Types ----------------------------------------------------------------------------------------------------
 <IfModule mod_mime.c>
     AddType application/wasm .wasm

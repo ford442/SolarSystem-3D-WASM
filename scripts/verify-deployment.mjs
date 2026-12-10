@@ -12,7 +12,9 @@
 //   3. every non-optional entry of resource/asset-manifest.json answers 200;
 //   4. delivery (release step 4, #190): index.html and version.json revalidate (no-cache); the binaries live in
 //      wasm/<version.json wasmRelease>/, are `immutable` and compressed; data carries no COEP/COOP; and a missing
-//      path answers a real 404 (web/public/.htaccess).
+//      path answers a real 404 (web/public/.htaccess);
+//   5. the page: <url> and <url>index.html are the same bytes (equal to --dist/index.html when given), and no
+//      charset other than UTF-8 is declared. version.json can name a new build while visitors get an old page.
 // "Answers 200" means a 200 whose Content-Type is not text/html. A missing path often answers 302 to an
 // off-site 404 page, or 200 with index.html from a SPA fallback; neither is a file, so neither passes.
 import { existsSync, readFileSync } from 'node:fs';
@@ -133,6 +135,40 @@ async function probe(url, retries = 2, headers = {}) {
   }
 }
 
+async function fetchBytes(url) {
+  try {
+    const res = await fetch(url, { redirect: 'manual', cache: 'no-store' });
+    return { status: res.status, contentType: res.headers.get('content-type') ?? '', body: Buffer.from(await res.arrayBuffer()) };
+  } catch (error) {
+    return { status: 0, contentType: '', body: Buffer.alloc(0), error: String(error?.cause?.code ?? error?.message ?? error) };
+  }
+}
+
+/** Is what a visitor gets at <url> the index.html that was deployed? */
+export async function checkPage(base, dist = null) {
+  const page = await fetchBytes(base);
+  const file = await fetchBytes(new URL('index.html', base).toString());
+  const problems = [];
+  if (page.status !== 200 || file.status !== 200) {
+    problems.push(`HTTP ${page.status} for the app URL, ${file.status} for index.html`);
+  } else {
+    if (!page.body.equals(file.body)) {
+      problems.push(`the app URL does not serve index.html (${page.body.length} B against ${file.body.length} B): check DirectoryIndex`);
+    }
+    const built = dist === null ? null : join(dist, 'index.html');
+    if (built !== null && !existsSync(built)) {
+      problems.push(`${built} does not exist, so the page cannot be compared with the build`);
+    } else if (built !== null && !page.body.equals(readFileSync(built))) {
+      problems.push(`the page is not ${built}`);
+    }
+  }
+  const charset = /charset\s*=\s*"?([^";\s]+)/i.exec(page.contentType)?.[1];
+  if (charset !== undefined && charset.toLowerCase() !== 'utf-8') {
+    problems.push(`the page is declared as ${charset}, not UTF-8`);
+  }
+  return { path: '(page)', status: page.status, problems };
+}
+
 async function mapLimit(items, limit, fn) {
   const results = new Array(items.length);
   let next = 0;
@@ -206,6 +242,7 @@ export async function verify(options, log = console.log) {
 
   // 4. delivery
   report.delivery = await checkDelivery(options.url, report.version);
+  report.delivery.push(await checkPage(options.url, options.dist));
   for (const entry of report.delivery) {
     for (const problem of entry.problems) report.failures.push(`${entry.path}: ${problem}`);
   }
@@ -262,7 +299,7 @@ function summarize(report, log, options) {
   log(`  core resources    ${report.core.length - bad(report.core).length}/${report.core.length} served`);
   log(`  manifest required ${report.manifest.length - bad(report.manifest).length}/${report.manifest.length} served`);
   const deliveryBad = report.delivery.filter((entry) => entry.problems.length > 0).length;
-  log(`  delivery          ${report.delivery.length - deliveryBad}/${report.delivery.length} as required (cache, compression, COEP, 404)`);
+  log(`  delivery          ${report.delivery.length - deliveryBad}/${report.delivery.length} as required (cache, compression, COEP, 404, page)`);
   const groups = new Map();
   for (const entry of bad(report.manifest)) {
     const dir = entry.path.split('/').slice(0, 2).join('/');
@@ -277,7 +314,7 @@ function summarize(report, log, options) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const report = await verify(parseArgs(process.argv.slice(2)));
-    process.exit(report.failures.length === 0 ? 0 : 1);
+    process.exitCode = report.failures.length === 0 ? 0 : 1; // not exit(): that cuts off piped --json output
   } catch (error) {
     console.error(error.message);
     process.exit(2);

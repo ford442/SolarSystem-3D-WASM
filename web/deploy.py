@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
-"""Deploy the web bundle and/or the independently hosted runtime asset tree."""
+"""Deploy the web bundle and/or the independently hosted runtime asset tree.
+
+A deploy never writes into the live directory: it checksums it, copies it to <root>.next-<UTC time>, uploads into
+the copy and swaps the two with a pair of renames. The tree that was live is kept as <root>.bak-<UTC time>, and
+`switch` puts it (or any other such tree) back. docs/RELEASE.md "Production release and rollback".
+"""
 
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import datetime
 import getpass
 import hashlib
@@ -33,6 +39,9 @@ ASSET_DIRECTORIES = ("models", "textures", "textures_low", "textures_mid", "soun
 # scripts/bake-small-bodies.py and bake-gaia-tiles.py wrote (docs/ARCHITECTURE.md §15).
 OPTIONAL_DIRECTORIES = ("models", "sounds", "terrain", "smallbodies", "stars")
 
+DEPLOY_TARGETS = ("app", "assets", "all")
+TREE_COMMANDS = ("backup", "verify", "switch")
+
 # build-web.sh copies stand-in textures into web/public/resource/ so `vite preview` and CI never get
 # index.html for a missing DDS; they are 4x4 DDS files of 136-192 bytes. A real texture is never this
 # small. Such a file may *create* a missing remote file but never replaces an existing one.
@@ -48,7 +57,12 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Upload the Vite bundle and runtime assets as independent deploy targets."
     )
-    parser.add_argument("target", choices=("app", "assets", "all"), help="tree to upload")
+    parser.add_argument(
+        "target",
+        choices=DEPLOY_TARGETS + TREE_COMMANDS,
+        help="app/assets/all: deploy that tree. backup: copy the remote root(s) and checksum them. "
+        "verify: check --tree against its checksums. switch: swap --to into --live (rollback and roll-forward).",
+    )
     parser.add_argument("--host", default=env("DEPLOY_HOST"))
     parser.add_argument("--port", type=int, default=int(env("DEPLOY_PORT", "22")))
     parser.add_argument("--user", default=env("DEPLOY_USER"))
@@ -75,7 +89,15 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--no-backup",
         action="store_true",
-        help="Skip the server-side copy of each remote root (<root>.bak-<UTC time>) made before uploading.",
+        help="Upload straight into the live tree: no copy, no switch and nothing to roll back to.",
+    )
+    parser.add_argument("--tree", help="verify: the remote tree to check against <tree>.sha256")
+    parser.add_argument("--live", help="switch: the served directory (default: --app-remote)")
+    parser.add_argument("--to", help="switch: the tree to serve there, e.g. <root>.bak-<UTC time>")
+    parser.add_argument(
+        "--no-verify",
+        action="store_true",
+        help="switch: do not check --to against its checksums first (faster).",
     )
     parser.add_argument(
         "--update-manifest",
@@ -92,6 +114,16 @@ def parse_args() -> argparse.Namespace:
         parser.error("--app-remote or SOLAR_DEPLOY_APP_REMOTE is required")
     if args.target in ("assets", "all") and not args.asset_remote:
         parser.error("--asset-remote or SOLAR_DEPLOY_ASSET_REMOTE is required")
+    if args.target in TREE_COMMANDS and args.dry_run:
+        parser.error(f"--dry-run applies to a deploy, not to `{args.target}`")
+    if args.target == "backup" and not (args.app_remote or args.asset_remote):
+        parser.error("backup needs --app-remote and/or --asset-remote")
+    if args.target == "verify" and not args.tree:
+        parser.error("verify needs --tree")
+    if args.target == "switch":
+        args.live = args.live or args.app_remote
+        if not (args.live and args.to):
+            parser.error("switch needs --to and --live (or --app-remote)")
     return args
 
 
@@ -320,26 +352,148 @@ def upload_plan(sftp: paramiko.SFTPClient, items: list[PlanItem]) -> None:
         sftp.put(str(item.local), item.remote)
 
 
-def backup_roots(client: paramiko.SSHClient, sftp: paramiko.SFTPClient, roots: list[str]) -> None:
-    """Server-side `cp -a <root> <root>.bak-<UTC time>` for each root that exists, before any upload.
+# --- the trees on the server -------------------------------------------------------------------
+# Everything here is a POSIX shell command, so it needs a login shell on the server, and SFTP paths and shell
+# paths that mean the same directory.
 
-    A root inside another one in the list is covered by it. A failed copy aborts the deploy: an upload
-    that cannot be undone is not worth the time it saves.
-    """
-    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    unique = sorted({root.rstrip("/") for root in roots})
-    covered = [root for root in unique if not any(root != other and root.startswith(other + "/") for other in unique)]
-    for root in covered:
-        try:
-            sftp.stat(root)
-        except IOError:
-            print(f"Backup: {root} does not exist yet, nothing to copy")
-            continue
-        backup = f"{root}.bak-{stamp}"
-        _, stdout, stderr = client.exec_command(f"cp -a {shlex.quote(root)} {shlex.quote(backup)}")
-        if stdout.channel.recv_exit_status() != 0:
-            raise RuntimeError(f"Backup of {root} failed, nothing was uploaded: {stderr.read().decode().strip()}")
-        print(f"Backup: {root} -> {backup}")
+
+def run_remote(client: paramiko.SSHClient, command: str, failure: str) -> None:
+    _, stdout, stderr = client.exec_command(command)
+    output = stdout.read()  # drained first: a command with a lot to say would otherwise never exit
+    if stdout.channel.recv_exit_status() != 0:
+        detail = "\n".join(part.decode(errors="replace").strip() for part in (output, stderr.read()) if part.strip())
+        raise RuntimeError(f"{failure}: {detail}" if detail else failure)
+
+
+def remote_exists(sftp: paramiko.SFTPClient, path: str) -> bool:
+    return remote_file_size(sftp, path) is not None
+
+
+def utc_stamp() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+
+
+def outer_roots(roots: Iterable[str]) -> list[str]:
+    """The roots that are not inside another one in the list (the outer one covers them), as given order."""
+    unique = list(dict.fromkeys(root.rstrip("/") for root in roots))
+    for root in unique:
+        if root in ("", ".", "..", "~"):
+            raise ValueError(f"Refusing to treat {root!r} as a deploy root")
+    return [root for root in unique if not any(root != other and root.startswith(other + "/") for other in unique)]
+
+
+def refuse_symlinks(client: paramiko.SSHClient, root: str) -> None:
+    """A copy of a link still points at the original, so uploading "into the copy" would change the live files."""
+    run_remote(
+        client,
+        f'links=$(find {shlex.quote(root)} -type l) && {{ test -z "$links" || {{ echo "$links"; false; }}; }}',
+        f"{root} is or contains a symbolic link, so a copy of it would not be independent; nothing was changed",
+    )
+
+
+def write_checksums(client: paramiko.SSHClient, tree: str, manifest: str) -> None:
+    run_remote(
+        client,
+        f"(cd {shlex.quote(tree)} && find . -type f -exec sha256sum {{}} +) > {shlex.quote(manifest)}",
+        f"Checksumming {tree} failed",
+    )
+
+
+def verify_tree(client: paramiko.SSHClient, tree: str, manifest: str) -> None:
+    """Every file listed in `manifest` is in `tree` with that content, and `tree` has no others."""
+    quoted_tree, quoted_manifest = shlex.quote(tree), shlex.quote(manifest)
+    run_remote(
+        client,
+        # `sha256sum -c` rejects an empty list, which is what an empty tree has.
+        f"test -d {quoted_tree} && test -f {quoted_manifest} && "
+        f"{{ test ! -s {quoted_manifest} || (cd {quoted_tree} && sha256sum --quiet -c -) < {quoted_manifest}; }} && "
+        f'test "$(find {quoted_tree} -type f | wc -l)" -eq "$(wc -l < {quoted_manifest})"',
+        f"{tree} does not match {manifest}",
+    )
+
+
+def copy_tree(client: paramiko.SSHClient, root: str, copy: str, manifest: str) -> None:
+    """`cp -a root copy`, proven by checksums taken from `root` before the copy."""
+    refuse_symlinks(client, root)
+    write_checksums(client, root, manifest)
+    run_remote(
+        client,
+        f"cp -a {shlex.quote(root)} {shlex.quote(copy)}",
+        f"Copying {root} to {copy} failed (remove the partial copy), nothing was uploaded",
+    )
+    verify_tree(client, copy, manifest)
+
+
+@dataclass(frozen=True)
+class Stage:
+    root: str  # the served directory
+    next: str  # where this deploy uploads
+    backup: str | None  # what `root` is renamed to at the switch; None when there is no `root` yet
+
+
+def prepare_stage(client: paramiko.SSHClient, sftp: paramiko.SFTPClient, root: str, stamp: str) -> Stage:
+    stage = f"{root}.next-{stamp}"
+    if not remote_exists(sftp, root):
+        ensure_remote_directory(sftp, stage)
+        print(f"Stage: {root} does not exist yet, uploading into {stage}")
+        return Stage(root, stage, None)
+    backup = f"{root}.bak-{stamp}"
+    copy_tree(client, root, stage, f"{backup}.sha256")
+    print(f"Stage: {root} copied to {stage} (checksums in {backup}.sha256)")
+    return Stage(root, stage, backup)
+
+
+def retarget(items: list[PlanItem], stages: list[Stage]) -> list[PlanItem]:
+    def staged(remote: str) -> str:
+        for stage in stages:
+            if remote.startswith(stage.root + "/"):
+                return stage.next + remote[len(stage.root) :]
+        raise ValueError(f"{remote} is outside every staged root")
+
+    return [dataclasses.replace(item, remote=staged(item.remote)) for item in items]
+
+
+def swap(client: paramiko.SSHClient, root: str, incoming: str, outgoing: str | None) -> None:
+    """Put `incoming` at `root`. Two renames in one command; if the second fails the first is undone."""
+    live, new = shlex.quote(root), shlex.quote(incoming)
+    if outgoing is None:
+        command = f"test ! -e {live} && mv {new} {live}"
+    else:
+        old = shlex.quote(outgoing)
+        command = f"test ! -e {old} && mv {live} {old} && {{ mv {new} {live} || {{ mv {old} {live}; false; }}; }}"
+    run_remote(client, command, f"Switching {root} to {incoming} failed")
+    kept = f"; the previous tree is {outgoing}" if outgoing else ""
+    print(f"Switched: {root} now serves {incoming}{kept}")
+
+
+def run_tree_command(client: paramiko.SSHClient, sftp: paramiko.SFTPClient, args: argparse.Namespace) -> None:
+    if args.target == "backup":
+        stamp = utc_stamp()
+        for root in outer_roots(r for r in (args.app_remote, args.asset_remote) if r):
+            if not remote_exists(sftp, root):
+                raise FileNotFoundError(f"Nothing to back up: {root} does not exist on the server")
+            backup = f"{root}.bak-{stamp}"
+            copy_tree(client, root, backup, f"{backup}.sha256")
+            print(f"Backup: {root} -> {backup} (verified, checksums in {backup}.sha256)")
+    elif args.target == "verify":
+        tree = args.tree.rstrip("/")
+        verify_tree(client, tree, f"{tree}.sha256")
+        print(f"Verified: {tree} matches {tree}.sha256")
+    else:
+        live, incoming = args.live.rstrip("/"), args.to.rstrip("/")
+        if outer_roots([live]) != [live] or live == incoming:
+            raise ValueError("switch needs two different directories")
+        for path in (live, incoming):
+            if not remote_exists(sftp, path):
+                raise FileNotFoundError(f"{path} does not exist on the server")
+        if args.no_verify:
+            print(f"Not verifying {incoming} (--no-verify)")
+        elif remote_exists(sftp, f"{incoming}.sha256"):
+            verify_tree(client, incoming, f"{incoming}.sha256")
+            print(f"Verified: {incoming} matches its checksums")
+        else:
+            print(f"Not verified: there is no {incoming}.sha256")
+        swap(client, live, incoming, f"{live}.bak-{utc_stamp()}")
 
 
 def connect(args: argparse.Namespace) -> paramiko.SSHClient:
@@ -371,6 +525,11 @@ def main() -> int:
         if not args.dry_run:
             client = connect(args)
             sftp = client.open_sftp()
+
+        if args.target in TREE_COMMANDS:
+            assert client is not None and sftp is not None
+            run_tree_command(client, sftp, args)
+            return 0
 
         # Plan everything first (this is where the server is asked what is already there), so a refusal
         # stops the deploy before a single file has been replaced.
@@ -407,10 +566,16 @@ def main() -> int:
 
         assert client is not None and sftp is not None
         if args.no_backup:
-            print("Warning: --no-backup, the current remote tree is not copied first.", file=sys.stderr)
+            print("Warning: --no-backup, uploading into the live tree; there is nothing to roll back to.", file=sys.stderr)
+            upload_plan(sftp, plan)
         else:
-            backup_roots(client, sftp, roots)
-        upload_plan(sftp, plan)
+            # Assets switch before the app: the new page must never be served ahead of what it loads.
+            ordered = sorted(outer_roots(roots), key=lambda root: root == (args.app_remote or "").rstrip("/"))
+            stamp = utc_stamp()
+            stages = [prepare_stage(client, sftp, root, stamp) for root in ordered]
+            upload_plan(sftp, retarget(plan, stages))
+            for stage in stages:
+                swap(client, stage.root, stage.next, stage.backup)
         print("Deployment complete.")
         return 0
     finally:
